@@ -34,31 +34,6 @@ import {
   sendPasswordResetEmail,
   sendUsernameReminderEmail,
 } from "./mailer";
-import {
-  adminResetUserPassword,
-  authenticateUser,
-  changeUserPassword,
-  checkAndIncrementAiQuota,
-  consumeResetTokenAndUpdatePassword,
-  createPasswordResetToken,
-  deleteTestById,
-  findUsernamesByEmail,
-  getActiveMistakesForUser,
-  getAdminAnalytics,
-  getBootstrapData,
-  getLeaderboardForTest,
-  getTestById,
-  getUserById,
-  recordSessionHeartbeat,
-  registerUser,
-  resetPortalDatabase,
-  saveFeedback,
-  saveNewAttempt,
-  saveNewTest,
-  updateRecoveryEmail,
-  verifyResetTokenInfo,
-} from "./sqliteDb";
-
 // Load .env manually without external dependency
 const envPath = path.resolve(process.cwd(), ".env");
 if (fs.existsSync(envPath)) {
@@ -78,11 +53,33 @@ if (fs.existsSync(envPath)) {
 
 validateSessionSecret();
 
+if (process.env.NODE_ENV === "production" && !process.env.DATABASE_URL?.trim()) {
+  throw new Error("DATABASE_URL is required in production. SQLite is only for local development.");
+}
+
+const persistence = process.env.DATABASE_URL?.trim()
+  ? await import("./postgresDb")
+  : await import("./sqliteDb");
+
+if ("initializePostgresDatabase" in persistence) {
+  await persistence.initializePostgresDatabase();
+} else {
+  persistence.getBootstrapData(null);
+}
+
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
 
-function getBootstrapForUser(userId: string | null) {
-  const db = getBootstrapData(userId);
+function asyncRoute(
+  handler: (req: express.Request, res: express.Response) => Promise<void>
+): express.RequestHandler {
+  return (req, res, next) => {
+    void handler(req, res).catch(next);
+  };
+}
+
+async function getBootstrapForUser(userId: string | null) {
+  const db = await persistence.getBootstrapData(userId);
   if (!userId) {
     db.tests = db.tests.map((test) =>
       requiresAccountForTest(test) ? { ...test, questions: [] } : test
@@ -109,9 +106,17 @@ app.use(
 );
 app.use(express.json({ limit: "5mb" }));
 
-app.get("/api/health", (_req, res) => {
-  res.json({ ok: true, timestamp: new Date().toISOString() });
-});
+app.get(
+  "/api/health",
+  asyncRoute(async (_req, res) => {
+    if ("checkPostgresConnection" in persistence) {
+      await persistence.checkPostgresConnection();
+    } else {
+      persistence.getBootstrapData(null);
+    }
+    res.json({ ok: true, timestamp: new Date().toISOString() });
+  })
+);
 
 app.get("/api/llm-status", (_req, res) => {
   res.json({
@@ -120,11 +125,14 @@ app.get("/api/llm-status", (_req, res) => {
   });
 });
 
-app.get("/api/bootstrap", (req, res) => {
-  const auth = getAuthFromRequest(req);
-  const db = getBootstrapForUser(auth?.userId ?? null);
-  res.json(db);
-});
+app.get(
+  "/api/bootstrap",
+  asyncRoute(async (req, res) => {
+    const auth = getAuthFromRequest(req);
+    const db = await getBootstrapForUser(auth?.userId ?? null);
+    res.json(db);
+  })
+);
 
 app.get("/api/formula-cheat-sheet", (req, res) => {
   const auth = getAuthFromRequest(req);
@@ -136,22 +144,22 @@ app.get("/api/formula-cheat-sheet", (req, res) => {
 
 // ==================== AUTH ROUTES ====================
 
-app.post("/api/auth/login", (req, res) => {
+app.post("/api/auth/login", asyncRoute(async (req, res) => {
   const { username, password } = req.body as { username?: string; password?: string };
   if (!username || !password) {
     res.status(400).json({ error: "Username and password are required." });
     return;
   }
-  const user = authenticateUser(username, password, verifyPassword);
+  const user = await persistence.authenticateUser(username, password, verifyPassword);
   if (!user) {
     res.status(401).json({ error: "Invalid username or password." });
     return;
   }
   setSessionCookie(res, user.id, user.role);
-  res.json({ user, db: getBootstrapData(user.id) });
-});
+  res.json({ user, db: await persistence.getBootstrapData(user.id) });
+}));
 
-app.post("/api/auth/register", (req, res) => {
+app.post("/api/auth/register", asyncRoute(async (req, res) => {
   try {
     const { username, displayName, password, recoveryEmail } = req.body as {
       username?: string;
@@ -159,23 +167,23 @@ app.post("/api/auth/register", (req, res) => {
       password?: string;
       recoveryEmail?: string;
     };
-    const user = registerUser({
+    const user = await persistence.registerUser({
       username: username || "",
       displayName: displayName || "",
       password: password || "",
       recoveryEmail,
     });
     setSessionCookie(res, user.id, user.role);
-    res.json({ user, db: getBootstrapData(user.id) });
+    res.json({ user, db: await persistence.getBootstrapData(user.id) });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Registration failed" });
   }
-});
+}));
 
 app.post("/api/auth/forgot-password", async (req, res) => {
   try {
     const { email } = req.body as { email?: string };
-    const created = createPasswordResetToken(email || "");
+    const created = await persistence.createPasswordResetToken(email || "");
     if (!created) {
       // Generic response prevents email enumeration when SMTP is active
       if (isSmtpConfigured()) {
@@ -221,15 +229,15 @@ app.post("/api/auth/forgot-password", async (req, res) => {
   }
 });
 
-app.get("/api/auth/reset-password/verify", (req, res) => {
+app.get("/api/auth/reset-password/verify", asyncRoute(async (req, res) => {
   const token = String(req.query.token || "");
-  res.json(verifyResetTokenInfo(token));
-});
+  res.json(await persistence.verifyResetTokenInfo(token));
+}));
 
-app.post("/api/auth/reset-password/confirm", (req, res) => {
+app.post("/api/auth/reset-password/confirm", asyncRoute(async (req, res) => {
   try {
     const { token, newPassword } = req.body as { token?: string; newPassword?: string };
-    const username = consumeResetTokenAndUpdatePassword(token || "", newPassword || "");
+    const username = await persistence.consumeResetTokenAndUpdatePassword(token || "", newPassword || "");
     res.json({
       ok: true,
       username,
@@ -238,12 +246,12 @@ app.post("/api/auth/reset-password/confirm", (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Reset failed" });
   }
-});
+}));
 
 app.post("/api/auth/forgot-username", async (req, res) => {
   try {
     const { email } = req.body as { email?: string };
-    const usernames = findUsernamesByEmail(email || "");
+    const usernames = await persistence.findUsernamesByEmail(email || "");
     if (usernames.length === 0) {
       if (isSmtpConfigured()) {
         res.json({
@@ -280,18 +288,18 @@ app.post("/api/auth/forgot-username", async (req, res) => {
   }
 });
 
-app.post("/api/auth/recovery-email", requireAuth, (req, res) => {
+app.post("/api/auth/recovery-email", requireAuth, asyncRoute(async (req, res) => {
   try {
     const auth = (req as express.Request & { auth: { userId: string } }).auth;
     const { recoveryEmail } = req.body as { recoveryEmail?: string };
-    const user = updateRecoveryEmail(auth.userId, recoveryEmail || "");
+    const user = await persistence.updateRecoveryEmail(auth.userId, recoveryEmail || "");
     res.json({ user });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Failed to update email" });
   }
-});
+}));
 
-app.post("/api/feedback", (req, res) => {
+app.post("/api/feedback", asyncRoute(async (req, res) => {
   try {
     const { category, name, email, message } = req.body as {
       category?: "feedback" | "brand_collab" | "bug";
@@ -299,7 +307,7 @@ app.post("/api/feedback", (req, res) => {
       email?: string;
       message?: string;
     };
-    const entry = saveFeedback({
+    const entry = await persistence.saveFeedback({
       category: category === "brand_collab" || category === "bug" ? category : "feedback",
       name: name || "",
       email: email || "",
@@ -309,31 +317,31 @@ app.post("/api/feedback", (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Failed to submit feedback" });
   }
-});
+}));
 
-app.post("/api/admin/reset-user-password", requireAdmin, (req, res) => {
+app.post("/api/admin/reset-user-password", requireAdmin, asyncRoute(async (req, res) => {
   try {
     const { username, newPassword } = req.body as { username?: string; newPassword?: string };
-    adminResetUserPassword(username || "", newPassword || "");
+    await persistence.adminResetUserPassword(username || "", newPassword || "");
     res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Reset failed" });
   }
-});
+}));
 
-app.post("/api/auth/logout", (_req, res) => {
+app.post("/api/auth/logout", asyncRoute(async (_req, res) => {
   clearSessionCookie(res);
-  res.json({ ok: true, db: getBootstrapForUser(null) });
-});
+  res.json({ ok: true, db: await getBootstrapForUser(null) });
+}));
 
-app.post("/api/auth/change-password", requireAuth, (req, res) => {
+app.post("/api/auth/change-password", requireAuth, asyncRoute(async (req, res) => {
   try {
     const auth = (req as express.Request & { auth: { userId: string } }).auth;
     const { currentPassword, newPassword } = req.body as {
       currentPassword?: string;
       newPassword?: string;
     };
-    const user = changeUserPassword(
+    const user = await persistence.changeUserPassword(
       auth.userId,
       currentPassword || "",
       newPassword || "",
@@ -343,11 +351,11 @@ app.post("/api/auth/change-password", requireAuth, (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Failed to change password" });
   }
-});
+}));
 
 // ==================== ANALYTICS HEARTBEAT & ADMIN ====================
 
-app.post("/api/analytics/heartbeat", (req, res) => {
+app.post("/api/analytics/heartbeat", asyncRoute(async (req, res) => {
   const auth = getAuthFromRequest(req);
   const { sessionId, visitorId, deltaSeconds, activeTab } = req.body as {
     sessionId?: string;
@@ -356,7 +364,7 @@ app.post("/api/analytics/heartbeat", (req, res) => {
     activeTab?: string;
   };
   if (sessionId && visitorId) {
-    recordSessionHeartbeat({
+    await persistence.recordSessionHeartbeat({
       sessionId,
       visitorId,
       userId: auth?.userId ?? null,
@@ -365,24 +373,24 @@ app.post("/api/analytics/heartbeat", (req, res) => {
     });
   }
   res.json({ ok: true });
-});
+}));
 
-app.get("/api/admin/analytics", requireAdmin, (_req, res) => {
-  const analytics = getAdminAnalytics();
+app.get("/api/admin/analytics", requireAdmin, asyncRoute(async (_req, res) => {
+  const analytics = await persistence.getAdminAnalytics();
   res.json(analytics);
-});
+}));
 
 // ==================== ATTEMPTS & LEADERBOARD ====================
 
-app.get("/api/leaderboard/:testId", (req, res) => {
+app.get("/api/leaderboard/:testId", asyncRoute(async (req, res) => {
   const testId = String(req.params.testId);
-  const entries = getLeaderboardForTest(testId);
+  const entries = await persistence.getLeaderboardForTest(testId);
   res.json({ testId, entries });
-});
+}));
 
-app.post("/api/attempts", (req, res) => {
+app.post("/api/attempts", asyncRoute(async (req, res) => {
   const auth = getAuthFromRequest(req);
-  const user = auth ? getUserById(auth.userId) : null;
+  const user = auth ? await persistence.getUserById(auth.userId) : null;
   const { testId, startedAt, timeSpentSeconds, responses } = req.body as {
     testId: string;
     startedAt: string;
@@ -390,7 +398,7 @@ app.post("/api/attempts", (req, res) => {
     responses: Record<string, UserQuestionResponse>;
   };
 
-  const test = getTestById(testId);
+  const test = await persistence.getTestById(testId);
   if (!test) {
     res.status(404).json({ error: "Mock test not found" });
     return;
@@ -420,22 +428,22 @@ app.post("/api/attempts", (req, res) => {
   };
 
   if (auth) {
-    const savedAttempt = saveNewAttempt(auth.userId, test, rawAttempt);
-    const db = getBootstrapData(auth.userId);
+    const savedAttempt = await persistence.saveNewAttempt(auth.userId, test, rawAttempt);
+    const db = await persistence.getBootstrapData(auth.userId);
     res.json({ attempt: savedAttempt, guestMode: false, db });
     return;
   }
 
   // Guest preview evaluation: calculate where they would rank without forcing login first
-  const lb = getLeaderboardForTest(test.id);
+  const lb = await persistence.getLeaderboardForTest(test.id);
   const betterCount = lb.filter((e) => e.score > summary.obtainedMarks).length;
   const guestAttempt: TestAttempt = {
     ...rawAttempt,
     rank: betterCount + 1,
     totalAttemptedUsers: lb.length + 1,
   };
-  res.json({ attempt: guestAttempt, guestMode: true, db: getBootstrapForUser(null) });
-});
+  res.json({ attempt: guestAttempt, guestMode: true, db: await getBootstrapForUser(null) });
+}));
 
 // ==================== MISTAKE-ONLY MOCK GENERATOR ====================
 
@@ -456,16 +464,16 @@ app.post("/api/mistakes/generate", requireAuth, async (req, res) => {
       llmSettings?: LlmSettings;
     };
 
-    const pool = getActiveMistakesForUser(auth.userId, subject || "ALL", Boolean(includeRectified));
-    if (pool.length === 0) {
+    const mistakePool = await persistence.getActiveMistakesForUser(auth.userId, subject || "ALL", Boolean(includeRectified));
+    if (mistakePool.length === 0) {
       res.status(400).json({
         error: "No matching active mistakes found! Attempt a mock first or include rectified mistakes.",
       });
       return;
     }
 
-    const targetCount = kind === "full" ? 65 : Math.min(25, Math.max(5, pool.length));
-    const selectedMistakes = pool.slice(0, targetCount);
+    const targetCount = kind === "full" ? 65 : Math.min(25, Math.max(5, mistakePool.length));
+    const selectedMistakes = mistakePool.slice(0, targetCount);
     const testId = `mistake-${Date.now()}`;
     const createdAt = new Date().toISOString();
 
@@ -482,7 +490,7 @@ app.post("/api/mistakes/generate", requireAuth, async (req, res) => {
         !effectiveSettings.apiKey?.trim() && effectiveSettings.provider === "gemini";
 
       if (usingServerKey) {
-        const quota = checkAndIncrementAiQuota(auth.userId);
+        const quota = await persistence.checkAndIncrementAiQuota(auth.userId);
         if (!quota.allowed) {
           res.status(429).json({
             error: "Daily free AI quota reached. Use Exact Mistake Mode or add your own API key in AI Settings.",
@@ -563,8 +571,8 @@ app.post("/api/mistakes/generate", requireAuth, async (req, res) => {
       createdAt,
     };
 
-    saveNewTest(test);
-    res.json({ test, warning, db: getBootstrapData(auth.userId) });
+    await persistence.saveNewTest(test);
+    res.json({ test, warning, db: await persistence.getBootstrapData(auth.userId) });
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : "Failed to build mistake test",
@@ -576,7 +584,7 @@ app.post("/api/mistakes/cheat-sheet", requireAuth, async (req, res) => {
   try {
     const auth = (req as express.Request & { auth: { userId: string } }).auth;
     const { llmSettings } = req.body as { llmSettings?: LlmSettings };
-    const mistakes = getActiveMistakesForUser(auth.userId, "ALL", false);
+    const mistakes = await persistence.getActiveMistakesForUser(auth.userId, "ALL", false);
     if (mistakes.length === 0) {
       res.status(400).json({ error: "No active mistakes yet — take a mock test first!" });
       return;
@@ -591,7 +599,7 @@ app.post("/api/mistakes/cheat-sheet", requireAuth, async (req, res) => {
       !effectiveSettings.apiKey?.trim() && effectiveSettings.provider === "gemini";
 
     if (usingServerKey) {
-      const quota = checkAndIncrementAiQuota(auth.userId);
+      const quota = await persistence.checkAndIncrementAiQuota(auth.userId);
       if (!quota.allowed) {
         res.status(429).json({
           error: "Daily free AI quota reached. Add your own API key in AI Settings for unlimited use.",
@@ -642,7 +650,7 @@ app.post("/api/tests/generate", requireAuth, async (req, res) => {
     };
 
     if (useLlm && (!llmSettings?.apiKey?.trim()) && (!llmSettings || llmSettings.provider === "gemini")) {
-      const quota = checkAndIncrementAiQuota(auth.userId);
+      const quota = await persistence.checkAndIncrementAiQuota(auth.userId);
       if (!quota.allowed) {
         res.status(429).json({
           error: "Daily free AI generation limit reached. Uncheck LLM mode or add your own API key in AI Settings.",
@@ -662,12 +670,12 @@ app.post("/api/tests/generate", requireAuth, async (req, res) => {
     });
 
     result.test.ownerUserId = auth.userId;
-    saveNewTest(result.test);
+    await persistence.saveNewTest(result.test);
     res.json({
       test: result.test,
       llmGeneratedCount: result.llmGeneratedCount,
       warning: result.warning,
-      db: getBootstrapData(auth.userId),
+      db: await persistence.getBootstrapData(auth.userId),
     });
   } catch (err) {
     res.status(500).json({
@@ -685,7 +693,7 @@ app.post("/api/explain", requireAuth, async (req, res) => {
       userDoubt?: string;
       llmSettings?: LlmSettings;
     };
-    const test = getTestById(testId);
+    const test = await persistence.getTestById(testId);
     const question = test?.questions.find((q) => q.id === questionId);
     if (!question) {
       res.status(404).json({ error: "Question not found" });
@@ -703,7 +711,7 @@ app.post("/api/explain", requireAuth, async (req, res) => {
       Boolean(process.env.GEMINI_API_KEY?.trim());
 
     if (usingServerKey) {
-      const quota = checkAndIncrementAiQuota(auth.userId);
+      const quota = await persistence.checkAndIncrementAiQuota(auth.userId);
       if (!quota.allowed) {
         res.json({
           explanation: `${question.detailedSolution || question.explanation}\n\n(Daily free AI tutor quota reached — add your own API key in AI Settings for unlimited custom follow-ups.)`,
@@ -735,21 +743,21 @@ app.post("/api/explain", requireAuth, async (req, res) => {
   }
 });
 
-app.delete("/api/tests/:id", requireAuth, (req, res) => {
+app.delete("/api/tests/:id", requireAuth, asyncRoute(async (req, res) => {
   const auth = (req as express.Request & { auth: { userId: string; role: string } }).auth;
-  const ok = deleteTestById(String(req.params.id), auth.userId, auth.role === "admin");
+  const ok = await persistence.deleteTestById(String(req.params.id), auth.userId, auth.role === "admin");
   if (!ok) {
     res.status(403).json({ error: "Cannot delete this test" });
     return;
   }
-  res.json({ db: getBootstrapData(auth.userId) });
-});
+  res.json({ db: await persistence.getBootstrapData(auth.userId) });
+}));
 
-app.post("/api/reset-seed", requireAdmin, (_req, res) => {
-  resetPortalDatabase();
+app.post("/api/reset-seed", requireAdmin, asyncRoute(async (_req, res) => {
+  await persistence.resetPortalDatabase();
   const auth = getAuthFromRequest(_req);
-  res.json({ db: getBootstrapData(auth?.userId ?? null) });
-});
+  res.json({ db: await persistence.getBootstrapData(auth?.userId ?? null) });
+}));
 
 // Serve built Vite SPA in production
 const distDir = path.resolve(process.cwd(), "dist");
@@ -760,7 +768,13 @@ if (fs.existsSync(distDir)) {
   });
 }
 
+app.use(
+  (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error("Unhandled API request error:", error);
+    res.status(500).json({ error: "Internal server error." });
+  }
+);
+
 app.listen(PORT, () => {
-  getBootstrapData(null);
   console.log(`GATE CS Mock Portal server running on http://localhost:${PORT}`);
 });
