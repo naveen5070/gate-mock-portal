@@ -80,6 +80,10 @@ The first startup creates the `naveen5070` owner account, the admin account, and
 
 The free Render service may sleep when idle, and free database plans have provider limits. This configuration preserves data in Neon rather than Render's ephemeral filesystem.
 
+## Search visibility
+
+The site publishes `https://gate-mock-portal.onrender.com/robots.txt` and a sitemap at `https://gate-mock-portal.onrender.com/sitemap.xml`. To ask Google to crawl it, add the URL as a URL-prefix property in Google Search Console, verify ownership, then submit the sitemap and request indexing for the homepage. Discovery and ranking can take time and are not guaranteed; share the live URL directly while Google indexes it.
+
 ## License
 
 No open-source license is currently included. Public visibility does not by itself grant permission to reuse this code.
