@@ -7,6 +7,7 @@ export interface FormulaEntry {
   formula: string;
   trapWarning: string;
   microExample: string;
+  derivation?: string;
 }
 
 export const FORMULA_CHEAT_SHEET: FormulaEntry[] = [
@@ -15,9 +16,10 @@ export const FORMULA_CHEAT_SHEET: FormulaEntry[] = [
     id: "fm-em-1",
     subject: "EM",
     topic: "Rank-Nullity & System of Linear Equations",
-    formula: "rank(A) + nullity(A) = n (columns of A_{m×n})\nConsistent iff rank(A) = rank([A|b]); Unique iff rank(A) = n.",
-    trapWarning: "For homogeneous Ax = 0, trivial solution x=0 ALWAYS exists; non-trivial iff rank(A) < n.",
+    formula: "rank(A) + nullity(A) = n (columns of A, size m × n)\nConsistent iff rank(A) = rank([A|b]); Unique iff rank(A) = n.",
+    trapWarning: "For homogeneous Ax = 0, trivial solution x = 0 ALWAYS exists; non-trivial iff rank(A) < n.",
     microExample: "4×6 matrix with rank 3 ⇒ nullity = 6 - 3 = 3.",
+    derivation: "Pivot columns count independent constraints (rank), while non-pivot columns become free variables (nullity), whose dimension sums to n.",
   },
   {
     id: "fm-em-2",
@@ -26,14 +28,16 @@ export const FORMULA_CHEAT_SHEET: FormulaEntry[] = [
     formula: "Σλᵢ = trace(A); Πλᵢ = det(A)\nIf λ is eigenvalue of A, then f(λ) is eigenvalue of f(A) (e.g., A² + kI → λ² + k; A⁻¹ → 1/λ).",
     trapWarning: "Real symmetric matrix ALWAYS has real eigenvalues & orthogonal eigenvectors for distinct λ.",
     microExample: "λ = {2, -1, 3} ⇒ det(A² + 2I) = (4+2)(1+2)(9+2) = 198.",
+    derivation: "By Cayley-Hamilton and spectral mapping, Av = λv implies A²v = λ²v, so any polynomial p(A) scales eigenvector v by p(λ).",
   },
   {
     id: "fm-em-3",
     subject: "EM",
     topic: "Standard Limits & L'Hôpital / Taylor Series",
-    formula: "sin x = x - x³/3! + ... ; cos x = 1 - x²/2! + ... ; eˣ = 1 + x + x²/2! + ...\nlim(x→∞) (1 + a/x)^{bx} = e^{ab}",
+    formula: "sin x = x - x³/3! + ... ; cos x = 1 - x²/2! + ... ; eˣ = 1 + x + x²/2! + ...\nlim(x→∞) (1 + a/x)^(bx) = e^(ab)",
     trapWarning: "Apply L'Hôpital ONLY on 0/0 or ∞/∞ forms; check form after every differentiation!",
     microExample: "lim(x→0) (sin 3x - 3x)/x³ = (-27/6) = -9/2.",
+    derivation: "Expanding numerator/denominator around x = 0 via Taylor series cancels leading terms cleanly without repeated derivative errors.",
   },
   {
     id: "fm-em-4",
@@ -42,6 +46,7 @@ export const FORMULA_CHEAT_SHEET: FormulaEntry[] = [
     formula: "P(A|B) = P(B|A)P(A) / Σ P(B|Aᵢ)P(Aᵢ)\nE[aX + b] = aE[X] + b ; Var(aX + b) = a²Var(X) = a²(E[X²] - (E[X])²)\nBinomial: E[X]=np, Var=npq | Poisson: E[X]=Var=λ",
     trapWarning: "E[X+Y] = E[X]+E[Y] ALWAYS (even if dependent), but Var(X+Y) = Var(X)+Var(Y) ONLY if independent/uncorrelated.",
     microExample: "Unfair coin P(H)=0.6, 3 tosses ⇒ P(X≥2) = 3(0.36)(0.4) + 0.216 = 0.648.",
+    derivation: "Variance scales quadratically with constant factors because Var(X) = E[(X - μ)²], making constant shifts +b disappear.",
   },
 
   // ==================== DMS (GAP PRIORITY) ====================
@@ -52,14 +57,16 @@ export const FORMULA_CHEAT_SHEET: FormulaEntry[] = [
     formula: "Σ deg(v) = 2|E|\nEuler (connected planar): V - E + F = 2 (disconnected with k components: V - E + F = k + 1)\nSimple planar bound: E ≤ 3V - 6 (triangle-free/bipartite: E ≤ 2V - 4)",
     trapWarning: "Check if graph is disconnected or has girth ≥ 4 (bipartite) before applying E ≤ 3V - 6!",
     microExample: "V=12, 4-regular ⇒ 2E = 48 ⇒ E=24 ⇒ F = 2 - 12 + 24 = 14.",
+    derivation: "Every face in a simple graph has ≥ 3 bounding edges (≥ 4 if bipartite), giving 3F ≤ 2E combined with V - E + F = 2.",
   },
   {
     id: "fm-dms-2",
     subject: "DMS",
     topic: "Relations, Equivalence Classes & Partial Orders",
-    formula: "On n elements: Total relations = 2^{n²} | Reflexive = 2^{n²-n} | Symmetric = 2^{n(n+1)/2}\nEquivalence relations = Bell number Bₙ (B₁=1, B₂=2, B₃=5, B₄=15, B₅=52)",
+    formula: "On n elements: Total = 2^(n²) | Reflexive = 2^(n² - n) | Symmetric = 2^(n(n+1)/2)\nEquivalence relations = Bell number Bₙ (B₁=1, B₂=2, B₃=5, B₄=15, B₅=52)",
     trapWarning: "A relation can be BOTH symmetric and antisymmetric (e.g., identity or empty relation)!",
     microExample: "Number of equivalence relations on {1,2,3,4} is B₄ = 15.",
+    derivation: "Diagonal pairs (n) are forced to 1 in reflexive relations; upper-triangle choices determine the lower triangle in symmetric relations.",
   },
   {
     id: "fm-dms-3",
@@ -73,7 +80,7 @@ export const FORMULA_CHEAT_SHEET: FormulaEntry[] = [
     id: "fm-dms-4",
     subject: "DMS",
     topic: "Groups, Cyclic Generators & Pigeonhole / Inclusion-Exclusion",
-    formula: "Lagrange: Order of subgroup H divides |G|.\nGenerators of (Zₙ, +ₙ) = φ(n) = n Π(1 - 1/pᵢ).\nOnto functions A(m)→B(n): Σ_{k=0}^{n} (-1)^k C(n,k)(n-k)^m.",
+    formula: "Lagrange: Order of subgroup H divides |G|.\nGenerators of (Zₙ, +ₙ) = φ(n) = n Π(1 - 1/pᵢ).\nOnto functions A(m)→B(n): Σ(k=0..n) (-1)ᵏ C(n,k)(n-k)ᵐ.",
     trapWarning: "Every group of prime order p is cyclic and abelian; converse of Lagrange holds for cyclic groups, NOT all finite groups.",
     microExample: "Generators of Z₁₂ = φ(12) = 12(1/2)(2/3) = 4.",
   },
@@ -126,7 +133,7 @@ export const FORMULA_CHEAT_SHEET: FormulaEntry[] = [
     subject: "CN",
     topic: "Sliding Window, Stop-and-Wait & Link Utilization",
     formula: "T_t = Frame Bits / Bandwidth ; T_p = Distance / Speed ; a = T_p / T_t\nStop-and-Wait η = 1 / (1 + 2a) = T_t / (T_t + RTT)\nSliding Window W: η = min(1, W / (1 + 2a)); Optimal W = ⌈1 + 2a⌉\nSequence bits: GBN ≥ log₂(W+1), SR ≥ log₂(2W)",
-    trapWarning: "For Selective Repeat, max window size W_max = 2^{k-1}; for Go-Back-N, W_max = 2^k - 1!",
+    trapWarning: "For Selective Repeat, max window size W_max = 2^(k-1); for Go-Back-N, W_max = 2^k - 1!",
     microExample: "T_t=8ms, T_p=20ms ⇒ RTT=40ms ⇒ η = 8/48 = 16.67%.",
   },
   {
@@ -151,9 +158,9 @@ export const FORMULA_CHEAT_SHEET: FormulaEntry[] = [
     id: "fm-dsa-1",
     subject: "DSA",
     topic: "Master Theorem & Extended Case 2",
-    formula: "T(n) = aT(n/b) + f(n), c_crit = log_b(a)\n1) f(n) = O(n^{c_crit - ε}) ⇒ Θ(n^{c_crit})\n2) f(n) = Θ(n^{c_crit} log^k n) ⇒ Θ(n^{c_crit} log^{k+1} n)\n3) f(n) = Ω(n^{c_crit + ε}) + regularity ⇒ Θ(f(n))",
+    formula: "T(n) = a·T(n/b) + f(n),  c_crit = log_b(a)\n1) f(n) = O(n^(c_crit - ε)) ⇒ Θ(n^c_crit)\n2) f(n) = Θ(n^c_crit · log^k n) ⇒ Θ(n^c_crit · log^(k+1) n)\n3) f(n) = Ω(n^(c_crit + ε)) + regularity ⇒ Θ(f(n))",
     trapWarning: "Gap in Case 1 & 3 MUST be polynomial (n^ε), not just log factor (use Extended Case 2 for log factors!).",
-    microExample: "T(n) = 4T(n/2) + n² log n ⇒ n^{log₂4}=n², k=1 ⇒ Θ(n² log² n).",
+    microExample: "T(n) = 4T(n/2) + n² log n ⇒ n^(log₂4)=n², k=1 ⇒ Θ(n² log² n).",
   },
   {
     id: "fm-dsa-2",
@@ -177,7 +184,7 @@ export const FORMULA_CHEAT_SHEET: FormulaEntry[] = [
     id: "fm-dld-1",
     subject: "DLD",
     topic: "IEEE 754 Single Precision & 2's Complement",
-    formula: "32-bit IEEE 754: 1 Sign | 8 Exponent (bias 127) | 23 Mantissa\nNormalized value = (-1)^S × (1.M)₂ × 2^{E - 127}\nn-bit 2's complement range: [-2^{n-1}, 2^{n-1} - 1]",
+    formula: "32-bit IEEE 754: 1 Sign | 8 Exponent (bias 127) | 23 Mantissa\nNormalized value = (-1)^S × (1.M)₂ × 2^(E - 127)\nn-bit 2's complement range: [-2^(n-1), 2^(n-1) - 1]",
     trapWarning: "Signed overflow occurs iff Carry_in(MSB) ≠ Carry_out(MSB), i.e., adding two same-sign numbers produces opposite sign.",
     microExample: "0xC1200000 ⇒ S=1, E=130-127=3, M=.01₂ ⇒ -1.25 × 8 = -10.0.",
   },
@@ -195,7 +202,7 @@ export const FORMULA_CHEAT_SHEET: FormulaEntry[] = [
     id: "fm-os-1",
     subject: "OS",
     topic: "Virtual Memory, Multi-level Paging & TLB",
-    formula: "Pages = 2^{VAS_bits} / Page_Size ; Frames = 2^{PAS_bits} / Page_Size\nSingle Page Table Size = Pages × PTE_size\nTLB EAT (m-level paging) = h(t_TLB + t_mem) + (1 - h)(t_TLB + (m + 1)t_mem)",
+    formula: "Pages = 2^(VAS_bits) / Page_Size ; Frames = 2^(PAS_bits) / Page_Size\nSingle Page Table Size = Pages × PTE_size\nTLB EAT (m-level paging) = h(t_TLB + t_mem) + (1 - h)(t_TLB + (m + 1)t_mem)",
     trapWarning: "Remember a hit needs 1 memory access (data), while a miss in m-level paging needs m page-table walks + 1 data access!",
     microExample: "32-bit VA, 4KB page, 4B PTE ⇒ 2²⁰ × 4B = 4 MB page table.",
   },

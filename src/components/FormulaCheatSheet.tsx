@@ -583,17 +583,22 @@ export const FormulaCheatSheet: React.FC<Props> = ({
                     </div>
                     {expandedIds[item.id] && (
                       <div className="mt-2.5 space-y-1.5 border-t border-slate-200 pt-2.5 text-[11px] leading-relaxed text-slate-700">
+                        {item.derivation && (
+                          <div>
+                            <strong className="text-slate-900">Key Invariant: </strong>
+                            {item.derivation}
+                          </div>
+                        )}
                         <div>
-                          <strong className="text-slate-900">1. Why this formula works: </strong>
-                          It captures the exact invariant tested in {SUBJECT_META[item.subject].name} ({item.topic}) so you can verify edge cases instead of guessing.
+                          <strong className="text-slate-900">How to apply cleanly: </strong>
+                          Match every unit and constraint against{" "}
+                          <code className="rounded bg-slate-200 px-1">{item.formula.split("\n")[0]}</code>,
+                          then double-check the edge condition (<em>{item.trapWarning}</em>).
                         </div>
                         <div>
-                          <strong className="text-slate-900">2. Step-by-step application: </strong>
-                          First identify the given parameters and units from the question, substitute into <code className="rounded bg-slate-200 px-1">{item.formula.split("\n")[0]}</code>, and check the trap condition: <em>{item.trapWarning}</em>
-                        </div>
-                        <div>
-                          <strong className="text-slate-900">3. Sanity check: </strong>
-                          Compare against the worked case (<code>{item.microExample}</code>) or click <strong>AI Drill</strong> below for full multi-step worked problems.
+                          <strong className="text-slate-900">Practice next: </strong>
+                          Verify with the example (<code>{item.microExample}</code>) or launch{" "}
+                          <strong>Topic Test</strong> below to test timed execution.
                         </div>
                       </div>
                     )}

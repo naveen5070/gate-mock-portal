@@ -36,7 +36,7 @@ export const MistakeVaultPanel: React.FC<Props> = ({
 }) => {
   const [subject, setSubject] = useState<SubjectCode | "ALL">("ALL");
   const [kind, setKind] = useState<"full" | "subject">("full");
-  const [mode, setMode] = useState<"exact" | "ai_twin">("exact");
+  const [mode, setMode] = useState<"exact" | "transfer" | "ai_twin">("transfer");
   const [includeRectified, setIncludeRectified] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -173,11 +173,12 @@ export const MistakeVaultPanel: React.FC<Props> = ({
             <label className="mb-1 block text-xs font-bold text-slate-700">Question Mode</label>
             <select
               value={mode}
-              onChange={(e) => setMode(e.target.value as "exact" | "ai_twin")}
+              onChange={(e) => setMode(e.target.value as "exact" | "transfer" | "ai_twin")}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
             >
+              <option value="transfer">Transfer Progression (Worked → Matched → Unseen)</option>
               <option value="exact">Exact Past Mistake Questions</option>
-              <option value="ai_twin">Gemini Mistake-Twin (Fresh Variants)</option>
+              <option value="ai_twin">AI Mistake-Twin (Fresh Variants)</option>
             </select>
           </div>
 

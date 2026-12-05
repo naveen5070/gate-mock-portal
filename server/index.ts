@@ -5,7 +5,7 @@ import path from "node:path";
 import { requiresAccountForTest } from "../shared/access";
 import { FORMULA_CHEAT_SHEET } from "../shared/formulaSheet";
 import { SUBJECT_META, evaluateAttempt } from "../shared/scoring";
-import { buildFullLengthTest } from "../shared/testBuilder";
+import { buildFullLengthTest, buildMistakeTransferQuestions } from "../shared/testBuilder";
 import type {
   LlmSettings,
   MockTest,
@@ -457,7 +457,7 @@ app.post("/api/mistakes/generate", requireAuth, async (req, res) => {
       includeRectified,
       llmSettings,
     } = req.body as {
-      mode: "exact" | "ai_twin";
+      mode: "exact" | "transfer" | "ai_twin";
       subject: SubjectCode | "ALL";
       kind: "full" | "subject";
       includeRectified?: boolean;
@@ -480,7 +480,14 @@ app.post("/api/mistakes/generate", requireAuth, async (req, res) => {
     let finalQuestions: Question[] = [];
     let warning: string | undefined;
 
-    if (mode === "ai_twin") {
+    if (mode === "transfer") {
+      finalQuestions = buildMistakeTransferQuestions({
+        testId,
+        mistakes: selectedMistakes.map((m) => m.question),
+        seed: Date.now() % 100000,
+        maxTriplets: kind === "full" ? 12 : 6,
+      });
+    } else if (mode === "ai_twin") {
       const effectiveSettings: LlmSettings = llmSettings ?? {
         provider: "gemini",
         apiKey: "",
@@ -516,50 +523,58 @@ app.post("/api/mistakes/generate", requireAuth, async (req, res) => {
     }
 
     // Fill with exact mistake questions if mode === "exact" or AI returned fewer
-    const usedPrompts = new Set(finalQuestions.map((q) => q.prompt));
-    for (const m of selectedMistakes) {
-      if (finalQuestions.length >= targetCount) break;
-      if (usedPrompts.has(m.question.prompt)) continue;
-      usedPrompts.add(m.question.prompt);
-      finalQuestions.push({
-        ...m.question,
-        id: `${testId}-q${finalQuestions.length + 1}`,
-        qNo: finalQuestions.length + 1,
-      });
-    }
-
-    // If full-length (65 Qs) requested and unique mistakes < 65, pad cleanly from weak/core topics
-    if (kind === "full" && finalQuestions.length < 65) {
-      const padTest = buildFullLengthTest({
-        id: `${testId}-pad`,
-        title: "pad",
-        subtitle: "pad",
-        source: "parametric",
-        seed: Date.now() % 100000,
-        createdAt,
-      });
-      for (const pq of padTest.questions) {
-        if (finalQuestions.length >= 65) break;
-        if (usedPrompts.has(pq.prompt)) continue;
-        usedPrompts.add(pq.prompt);
+    if (mode !== "transfer") {
+      const usedPrompts = new Set(finalQuestions.map((q) => q.prompt));
+      for (const m of selectedMistakes) {
+        if (finalQuestions.length >= targetCount) break;
+        if (usedPrompts.has(m.question.prompt)) continue;
+        usedPrompts.add(m.question.prompt);
         finalQuestions.push({
-          ...pq,
+          ...m.question,
           id: `${testId}-q${finalQuestions.length + 1}`,
           qNo: finalQuestions.length + 1,
         });
       }
+
+      // If full-length (65 Qs) requested and unique mistakes < 65, pad cleanly from weak/core topics
+      if (kind === "full" && finalQuestions.length < 65) {
+        const padTest = buildFullLengthTest({
+          id: `${testId}-pad`,
+          title: "pad",
+          subtitle: "pad",
+          source: "parametric",
+          seed: Date.now() % 100000,
+          createdAt,
+        });
+        for (const pq of padTest.questions) {
+          if (finalQuestions.length >= 65) break;
+          if (usedPrompts.has(pq.prompt)) continue;
+          usedPrompts.add(pq.prompt);
+          finalQuestions.push({
+            ...pq,
+            id: `${testId}-q${finalQuestions.length + 1}`,
+            qNo: finalQuestions.length + 1,
+          });
+        }
+      }
     }
 
-    const totalMarks = finalQuestions.reduce((s, q) => s + q.marks, 0);
+    const totalMarks = finalQuestions
+      .filter((q) => !q.isWorkedExample)
+      .reduce((s, q) => s + q.marks, 0);
     const subjLabel =
       subject && subject !== "ALL" ? SUBJECT_META[subject].short : "All Subjects";
+    const modeLabel =
+      mode === "transfer"
+        ? "Transfer Progression (Worked → Matched → Unseen)"
+        : mode === "ai_twin"
+        ? "AI Mistake Twins + Exact"
+        : "Exact Past Mistakes";
     const test: MockTest = {
       id: testId,
       ownerUserId: auth.userId,
       title: `Mistake Redemption ${kind === "full" ? "Full Mock" : "Drill"} — ${subjLabel}`,
-      subtitle: `${finalQuestions.length} Questions · ${totalMarks} Marks · ${
-        mode === "ai_twin" ? "AI Mistake Twins + Exact" : "Exact Past Mistakes"
-      }`,
+      subtitle: `${finalQuestions.length} Items · ${totalMarks} Scored Marks · ${modeLabel}`,
       kind: kind === "full" ? "full" : "subject",
       category: "mistake",
       subject: subject || "ALL",

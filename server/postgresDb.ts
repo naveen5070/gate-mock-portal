@@ -186,7 +186,7 @@ async function syncMistakesForAttempt(
 
   for (const result of attempt.summary.questionResults) {
     const question = questionById.get(result.questionId);
-    if (!question) continue;
+    if (!question || question.isWorkedExample) continue;
 
     const questionKey = questionCanonicalKey(question);
     if (result.outcome === "wrong") {
@@ -356,6 +356,54 @@ async function seedDatabase(client: PoolClient): Promise<void> {
   }
 }
 
+async function syncPublicUnattemptedTests(client: PoolClient): Promise<void> {
+  const seed = createSeedDatabase();
+  const attemptedRes = await client.query<{ test_id: string }>(
+    "SELECT DISTINCT test_id FROM attempts"
+  );
+  const attemptedIds = new Set(attemptedRes.rows.map((r) => String(r.test_id)));
+
+  for (const test of seed.tests) {
+    if (test.ownerUserId) continue;
+    if (attemptedIds.has(test.id)) continue;
+    await client.query(
+      `INSERT INTO tests (
+        id, owner_user_id, kind, category, subject, title, subtitle, source, source_label,
+        duration_minutes, total_marks, test_json, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)
+      ON CONFLICT (id) DO UPDATE SET
+        kind = EXCLUDED.kind,
+        category = EXCLUDED.category,
+        subject = EXCLUDED.subject,
+        title = EXCLUDED.title,
+        subtitle = EXCLUDED.subtitle,
+        source = EXCLUDED.source,
+        source_label = EXCLUDED.source_label,
+        duration_minutes = EXCLUDED.duration_minutes,
+        total_marks = EXCLUDED.total_marks,
+        test_json = EXCLUDED.test_json,
+        created_at = EXCLUDED.created_at
+      WHERE tests.owner_user_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM attempts WHERE attempts.test_id = tests.id)`,
+      [
+        test.id,
+        null,
+        test.kind,
+        test.category ?? (test.kind === "full" ? "full" : "subject"),
+        test.subject,
+        test.title,
+        test.subtitle,
+        test.source,
+        test.sourceLabel ?? null,
+        test.durationMinutes,
+        test.totalMarks,
+        JSON.stringify(test),
+        test.createdAt,
+      ]
+    );
+  }
+}
+
 export async function initializePostgresDatabase(): Promise<void> {
   const db = getPool();
   await db.query(schemaSql);
@@ -365,6 +413,7 @@ export async function initializePostgresDatabase(): Promise<void> {
     await client.query("SELECT pg_advisory_xact_lock(6705070)");
     const result = await client.query("SELECT COUNT(*)::int AS count FROM users");
     if (Number(result.rows[0].count) > 0) {
+      await syncPublicUnattemptedTests(client);
       await client.query("COMMIT");
       return;
     }

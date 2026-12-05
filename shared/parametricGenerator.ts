@@ -1,5 +1,4 @@
-import type { Question, SubjectCode } from "./types";
-import type { QuestionTemplate } from "./types";
+import type { Question, QuestionTemplate, SubjectCode } from "./types";
 
 export function createRng(seed: number): () => number {
   let a = seed >>> 0;
@@ -20,6 +19,10 @@ function pick<T>(rng: () => number, arr: T[]): T {
   return arr[Math.floor(rng() * arr.length)];
 }
 
+function unitLabel(val: number, singular: string, plural: string): string {
+  return val === 1 ? `${val} ${singular}` : `${val} ${plural}`;
+}
+
 function makeMcqOptions(
   rng: () => number,
   correctText: string,
@@ -27,9 +30,8 @@ function makeMcqOptions(
 ): { options: { key: "A" | "B" | "C" | "D"; text: string }[]; correctAnswer: "A" | "B" | "C" | "D" } {
   const unique = Array.from(new Set([correctText, ...distractors])).slice(0, 4);
   while (unique.length < 4) {
-    unique.push(`${correctText} (variant ${unique.length})`);
+    unique.push(`${correctText} (alt ${unique.length})`);
   }
-  // Fisher-Yates shuffle
   for (let i = unique.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [unique[i], unique[j]] = [unique[j], unique[i]];
@@ -40,67 +42,82 @@ function makeMcqOptions(
   return { options, correctAnswer: correctKey };
 }
 
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b);
+}
+
 export function generateParametricQuestion(
   subject: SubjectCode,
   marks: 1 | 2,
   seed: number,
-  uid: string
+  uid: string,
+  variantSlot?: number
 ): QuestionTemplate {
   const rng = createRng(seed);
+  const slotMod = (n: number) =>
+    variantSlot !== undefined ? variantSlot % n : randInt(rng, 0, n - 1);
 
   switch (subject) {
     case "GA": {
       if (marks === 1) {
-        const variant = randInt(rng, 0, 2);
-        if (variant === 0) {
-          const p = randInt(rng, 2, 9);
-          const q = randInt(rng, 10, 25);
-          const base = randInt(rng, 2, 6);
-          const ans = base * (q + 1);
-          // Arithmetic progression or work-rate
-          const daysA = pick(rng, [10, 12, 15, 20, 24, 30]);
-          const daysB = pick(rng, [15, 20, 30, 40, 60]);
-          const lcm = (daysA * daysB) / gcd(daysA, daysB);
-          const rate = lcm / daysA + lcm / daysB;
-          const together = +(lcm / rate).toFixed(2);
-          if (Number.isInteger(together)) {
-            const { options, correctAnswer } = makeMcqOptions(rng, `${together} days`, [
-              `${together + 2} days`,
-              `${Math.max(2, together - 2)} days`,
-              `${Math.round((daysA + daysB) / 2)} days`,
-            ]);
-            return {
-              id: uid,
-              subject: "GA",
-              topic: "Time & Work",
-              type: "MCQ",
-              marks: 1,
-              difficulty: "Easy",
-              prompt: `Pipe A can fill a tank in ${daysA} hours and Pipe B can fill the same tank in ${daysB} hours. If both pipes are opened together, how many hours will it take to fill the tank?`.replace(/days/g, "hours"),
-              options: options.map((o) => ({ ...o, text: o.text.replace("days", "hours") })),
-              correctAnswer,
-              explanation: `Combined rate = 1/${daysA} + 1/${daysB} = ${rate}/${lcm} per hour. Time = ${lcm}/${rate} = ${together} hours.`,
-            };
-          }
-          // Fallback modular remainder
-          const mod = pick(rng, [5, 7, 9, 11]);
-          const k = randInt(rng, 2, 6);
-          const r1 = randInt(rng, 1, mod - 1);
-          const ansRem = (r1 * r1 + p) % mod;
-          void ans;
+        const v = slotMod(4);
+        if (v === 0) {
+          const pairs = [
+            [12, 24],
+            [10, 15],
+            [15, 30],
+            [20, 30],
+            [12, 36],
+          ];
+          const [hA, hB] = pick(rng, pairs);
+          const lcm = (hA * hB) / gcd(hA, hB);
+          const together = lcm / (lcm / hA + lcm / hB);
+          const { options, correctAnswer } = makeMcqOptions(
+            rng,
+            unitLabel(together, "hour", "hours"),
+            [
+              unitLabel(together + 2, "hour", "hours"),
+              unitLabel(Math.max(2, together - 1), "hour", "hours"),
+              unitLabel(Math.round((hA + hB) / 2), "hour", "hours"),
+            ]
+          );
           return {
             id: uid,
+            familyId: "ga-param-time-work",
+            revision: 2,
             subject: "GA",
-            topic: "Number Systems",
+            subtopic: "Time & Work",
+            topic: "Combined Work Rate",
+            type: "MCQ",
+            marks: 1,
+            difficulty: "Easy",
+            prompt: `Pipe A can fill a reservoir in ${unitLabel(hA, "hour", "hours")} and Pipe B can fill it in ${unitLabel(hB, "hour", "hours")}. Opened together, how long do they take to fill the reservoir?`,
+            options,
+            correctAnswer,
+            explanation: `Combined rate = 1/${hA} + 1/${hB} = 1/${together} per hour ⇒ ${unitLabel(together, "hour", "hours")}.`,
+          };
+        }
+        if (v === 1) {
+          const mod = pick(rng, [5, 7, 9, 11]);
+          const p = randInt(rng, 2, 9);
+          const r1 = randInt(rng, 1, mod - 1);
+          const ansRem = (r1 * r1 + p) % mod;
+          return {
+            id: uid,
+            familyId: "ga-param-modular-rem",
+            revision: 2,
+            subject: "GA",
+            subtopic: "Number Systems",
+            topic: "Modular Arithmetic Remainder",
             type: "NAT",
             marks: 1,
             difficulty: "Easy",
             prompt: `When a positive integer n is divided by ${mod}, the remainder is ${r1}. What is the remainder when (n² + ${p}) is divided by ${mod}?`,
             correctAnswer: String(ansRem),
-            explanation: `Since n ≡ ${r1} (mod ${mod}), n² + ${p} ≡ ${r1}² + ${p} = ${r1 * r1 + p} ≡ ${ansRem} (mod ${mod}).`,
+            explanation: `n ≡ ${r1} (mod ${mod}) ⇒ n² + ${p} ≡ ${r1 * r1 + p} ≡ ${ansRem} (mod ${mod}).`,
           };
         }
-        if (variant === 1) {
+        if (v === 2) {
           const inc = pick(rng, [10, 20, 25, 30, 40]);
           const dec = pick(rng, [10, 20, 25]);
           const net = inc - dec - (inc * dec) / 100;
@@ -113,178 +130,317 @@ export function generateParametricQuestion(
           ]);
           return {
             id: uid,
+            familyId: "ga-param-successive-pct",
+            revision: 2,
             subject: "GA",
-            topic: "Percentages",
+            subtopic: "Percentages",
+            topic: "Successive Percentage Change",
             type: "MCQ",
             marks: 1,
             difficulty: "Easy",
-            prompt: `The price of a workstation is first increased by ${inc}% and subsequently decreased by ${dec}%. What is the net percentage change in its price?`,
+            prompt: `The price of a compute instance increases by ${inc}% and then decreases by ${dec}%. What is the net percentage change?`,
             options,
             correctAnswer,
-            explanation: `Net % change = ${inc} - ${dec} - (${inc} × ${dec})/100 = ${net}%, which is a ${absNet}% ${sign}.`,
+            explanation: `Net % = ${inc} - ${dec} - (${inc}×${dec})/100 = ${net}% (${absNet}% ${sign}).`,
           };
         }
-        // Ratio / Average
         const n1 = randInt(rng, 4, 8);
-        const avg1 = randInt(rng, 20, 40);
+        const avg1 = randInt(rng, 22, 42);
         const newAvg = avg1 + randInt(rng, 2, 5);
         const addedVal = newAvg * (n1 + 1) - avg1 * n1;
         return {
           id: uid,
+          familyId: "ga-param-added-score-avg",
+          revision: 2,
           subject: "GA",
-          topic: "Averages",
+          subtopic: "Averages",
+          topic: "Missing Value from Average",
           type: "NAT",
           marks: 1,
           difficulty: "Easy",
-          prompt: `The average score of ${n1} students in a quiz is ${avg1}. When one more student's score is included, the average becomes ${newAvg}. What is the score of the newly included student?`,
+          prompt: `The mean score of ${n1} candidates is ${avg1}. Adding one more candidate raises the mean to ${newAvg}. What did the newly added candidate score?`,
           correctAnswer: String(addedVal),
-          explanation: `New sum = ${n1 + 1} × ${newAvg} = ${(n1 + 1) * newAvg}. Old sum = ${n1} × ${avg1} = ${n1 * avg1}. New score = ${(n1 + 1) * newAvg} - ${n1 * avg1} = ${addedVal}.`,
+          explanation: `New sum - old sum = ${n1 + 1}×${newAvg} - ${n1}×${avg1} = ${addedVal}.`,
         };
       } else {
-        // 2-mark GA
-        const variant = randInt(rng, 0, 1);
-        if (variant === 0) {
-          const speedA = pick(rng, [40, 50, 60, 72]);
-          const speedB = pick(rng, [30, 45, 54, 60]);
-          const timeH = randInt(rng, 2, 5);
-          const dist = (speedA + speedB) * timeH;
-          const { options, correctAnswer } = makeMcqOptions(rng, `${timeH} hours`, [
-            `${timeH + 1} hours`,
-            `${Math.max(1, timeH - 1)} hours`,
-            `${timeH + 2} hours`,
-          ]);
+        const v = slotMod(3);
+        if (v === 0) {
+          const speedA = pick(rng, [40, 50, 60]);
+          const speedB = pick(rng, [30, 45, 50]);
+          const headH = 1;
+          const meetAfterH = randInt(rng, 2, 4);
+          const dist = speedA * headH + (speedA + speedB) * meetAfterH;
+          const minsAfter = meetAfterH * 60;
           return {
             id: uid,
+            familyId: "ga-param-delayed-motion",
+            revision: 2,
             subject: "GA",
-            topic: "Speed, Time & Distance",
-            type: "MCQ",
+            subtopic: "Relative Motion",
+            topic: "Delayed Departure Meeting Time",
+            type: "NAT",
             marks: 2,
             difficulty: "Medium",
-            prompt: `Two cities P and Q are ${dist} km apart. Train X leaves P toward Q at ${speedA} km/h at 9:00 AM, and Train Y leaves Q toward P at ${speedB} km/h at the same time. After how many hours do they cross each other?`,
-            options,
-            correctAnswer,
-            explanation: `Relative speed = ${speedA} + ${speedB} = ${speedA + speedB} km/h. Time = ${dist} / ${speedA + speedB} = ${timeH} hours.`,
+            prompt: `Two stations P and Q are ${dist} km apart. Train A departs P toward Q at ${speedA} km/h at 08:00. Train B departs Q toward P at ${speedB} km/h at 09:00. How many minutes after 09:00 do they meet?`,
+            correctAnswer: String(minsAfter),
+            explanation: `By 09:00, A travels ${speedA} km, leaving ${dist - speedA} km. Closing speed = ${speedA + speedB} km/h ⇒ ${(dist - speedA) / (speedA + speedB)} hours = ${minsAfter} minutes.`,
           };
         }
-        const total = pick(rng, [120, 150, 180, 200]);
-        const pctA = pick(rng, [40, 45, 50, 55]);
-        const pctB = pick(rng, [30, 35, 40]);
-        const bothPct = pick(rng, [10, 15, 20]);
+        if (v === 1) {
+          const h = pick(rng, [2, 3, 4, 8, 9]);
+          const m = pick(rng, [20, 30, 40, 50]);
+          const raw = Math.abs(30 * h - 5.5 * m);
+          const angle = Math.min(raw, 360 - raw);
+          return {
+            id: uid,
+            familyId: "ga-param-clock-angle",
+            revision: 2,
+            subject: "GA",
+            subtopic: "Clocks & Angles",
+            topic: "Clock Hands Angle",
+            type: "NAT",
+            marks: 2,
+            difficulty: "Medium",
+            prompt: `What is the smaller angle (in degrees) between the hour and minute hands of an analog clock at ${h}:${m}?`,
+            correctAnswer: String(angle),
+            explanation: `θ = |30(${h}) - 5.5(${m})| = ${raw}°. Smaller angle = min(${raw}, ${360 - raw}) = ${angle}°.`,
+          };
+        }
+        const total = pick(rng, [100, 120, 150, 200]);
+        const pctA = pick(rng, [45, 50, 60]);
+        const pctB = pick(rng, [35, 40, 50]);
+        const bothPct = pick(rng, [15, 20]);
         const neither = total - Math.round((total * (pctA + pctB - bothPct)) / 100);
         return {
           id: uid,
+          familyId: "ga-param-venn-neither",
+          revision: 2,
           subject: "GA",
-          topic: "Quantitative Venn Diagrams",
+          subtopic: "Sets & Venn",
+          topic: "Two-Set Inclusion-Exclusion",
           type: "NAT",
           marks: 2,
           difficulty: "Medium",
-          prompt: `In a survey of ${total} engineers, ${pctA}% know Python, ${pctB}% know Rust, and ${bothPct}% know both languages. How many engineers know NEITHER Python nor Rust?`,
+          prompt: `Out of ${total} developers, ${pctA}% use Linux, ${pctB}% use Docker, and ${bothPct}% use both. How many use NEITHER?`,
           correctAnswer: String(neither),
-          explanation: `Percentage knowing at least one = ${pctA} + ${pctB} - ${bothPct} = ${pctA + pctB - bothPct}%. Neither = ${100 - (pctA + pctB - bothPct)}% of ${total} = ${neither}.`,
+          explanation: `At least one = ${pctA} + ${pctB} - ${bothPct} = ${pctA + pctB - bothPct}%. Neither = ${100 - (pctA + pctB - bothPct)}% of ${total} = ${neither}.`,
         };
       }
     }
 
     case "EM": {
       if (marks === 1) {
-        const a = randInt(rng, 2, 7);
-        const b = randInt(rng, -5, 5);
-        const c = randInt(rng, 1, 6);
-        const d = randInt(rng, 2, 8);
-        const trace = a + d;
-        const { options, correctAnswer } = makeMcqOptions(rng, String(trace), [
-          String(a * d - b * c),
-          String(trace + 2),
-          String(trace - 3),
-        ]);
+        const v = slotMod(2);
+        if (v === 0) {
+          const a = randInt(rng, 2, 7);
+          const b = randInt(rng, -5, 5);
+          const c = randInt(rng, 1, 6);
+          const d = randInt(rng, 2, 8);
+          const trace = a + d;
+          const { options, correctAnswer } = makeMcqOptions(rng, String(trace), [
+            String(a * d - b * c),
+            String(trace + 2),
+            String(trace - 3),
+          ]);
+          return {
+            id: uid,
+            familyId: "em-param-trace-eigen",
+            revision: 2,
+            subject: "EM",
+            subtopic: "Linear Algebra — Trace",
+            topic: "Sum of Eigenvalues",
+            type: "MCQ",
+            marks: 1,
+            difficulty: "Easy",
+            prompt: `Consider the 2 × 2 matrix M = [[${a}, ${b}], [${c}, ${d}]]. What is the sum of the eigenvalues of M?`,
+            options,
+            correctAnswer,
+            explanation: `Sum of eigenvalues = trace(M) = ${a} + ${d} = ${trace}.`,
+          };
+        }
+        const cols = randInt(rng, 5, 8);
+        const rank = randInt(rng, 2, cols - 1);
         return {
           id: uid,
+          familyId: "em-param-rank-nullity",
+          revision: 2,
           subject: "EM",
-          topic: "Linear Algebra — Trace & Eigenvalues",
-          type: "MCQ",
+          subtopic: "Linear Algebra — Nullity",
+          topic: "Rank-Nullity Dimension",
+          type: "NAT",
           marks: 1,
           difficulty: "Easy",
-          prompt: `Consider the 2 × 2 matrix M = [[${a}, ${b}], [${c}, ${d}]]. What is the sum of the eigenvalues of M?`,
-          options,
-          correctAnswer,
-          explanation: `The sum of eigenvalues of any square matrix equals its trace: ${a} + ${d} = ${trace}.`,
+          prompt: `A 4 × ${cols} real matrix has rank ${rank}. What is the dimension of its null space?`,
+          correctAnswer: String(cols - rank),
+          explanation: `nullity(A) = cols - rank = ${cols} - ${rank} = ${cols - rank}.`,
         };
       } else {
-        const l1 = randInt(rng, 1, 4);
-        const l2 = randInt(rng, 2, 5);
-        const k = randInt(rng, 1, 4);
-        const detVal = (l1 * l1 + k) * (l2 * l2 + k);
+        const v = slotMod(2);
+        if (v === 0) {
+          const l1 = randInt(rng, 1, 4);
+          const l2 = randInt(rng, 2, 5);
+          const k = randInt(rng, 1, 4);
+          const detVal = (l1 * l1 + k) * (l2 * l2 + k);
+          return {
+            id: uid,
+            familyId: "em-param-matrix-poly-det",
+            revision: 2,
+            subject: "EM",
+            subtopic: "Linear Algebra — Eigenvalues",
+            topic: "Determinant of A² + kI",
+            type: "NAT",
+            marks: 2,
+            difficulty: "Medium",
+            prompt: `A 2 × 2 matrix A has eigenvalues ${l1} and ${l2}. What is det(A² + ${k}I)?`,
+            correctAnswer: String(detVal),
+            explanation: `Eigenvalues of A² + ${k}I are ${l1 * l1 + k} and ${l2 * l2 + k}; product = ${detVal}.`,
+          };
+        }
+        // Calculus minimum of x^2 - 2ax + c
+        const a = randInt(rng, 2, 6);
+        const c = randInt(rng, 10, 30);
+        const minVal = c - a * a;
         return {
           id: uid,
+          familyId: "em-param-quad-min",
+          revision: 2,
           subject: "EM",
-          topic: "Linear Algebra — Matrix Polynomials",
+          subtopic: "Calculus — Extrema",
+          topic: "Function Minimum Value",
           type: "NAT",
           marks: 2,
-          difficulty: "Medium",
-          prompt: `A 2 × 2 matrix A has eigenvalues ${l1} and ${l2}. What is the determinant of the matrix (A² + ${k}I)?`,
-          correctAnswer: String(detVal),
-          explanation: `Eigenvalues of A² + ${k}I are (${l1}² + ${k}) = ${l1 * l1 + k} and (${l2}² + ${k}) = ${l2 * l2 + k}. Determinant = ${l1 * l1 + k} × ${l2 * l2 + k} = ${detVal}.`,
+          difficulty: "Easy",
+          prompt: `What is the global minimum value of f(x) = x² - ${2 * a}x + ${c} over all real x?`,
+          correctAnswer: String(minVal),
+          explanation: `f'(x) = 2x - ${2 * a} = 0 ⇒ x = ${a}. f(${a}) = ${a * a} - ${2 * a * a} + ${c} = ${minVal}.`,
         };
       }
     }
 
     case "DMS": {
       if (marks === 1) {
-        const n = randInt(rng, 4, 8);
-        const edges = (n * (n - 1)) / 2;
-        const { options, correctAnswer } = makeMcqOptions(rng, String(edges), [
-          String(edges - n),
-          String(n * n),
-          String(edges + 2),
-        ]);
+        const v = slotMod(2);
+        if (v === 0) {
+          const n = randInt(rng, 4, 9);
+          const edges = (n * (n - 1)) / 2;
+          const { options, correctAnswer } = makeMcqOptions(rng, String(edges), [
+            String(edges - n),
+            String(n * n),
+            String(edges + 2),
+          ]);
+          return {
+            id: uid,
+            familyId: "dms-param-complete-edges",
+            revision: 2,
+            subject: "DMS",
+            subtopic: "Graph Theory — Complete Graphs",
+            topic: "Edges in K_n",
+            type: "MCQ",
+            marks: 1,
+            difficulty: "Easy",
+            prompt: `How many edges are in the complete simple undirected graph K_${n}?`,
+            options,
+            correctAnswer,
+            explanation: `|E(K_${n})| = ${n}(${n - 1})/2 = ${edges}.`,
+          };
+        }
+        const n = randInt(rng, 3, 5);
+        const symCount = 2 ** ((n * (n + 1)) / 2);
         return {
           id: uid,
+          familyId: "dms-param-symmetric-rel",
+          revision: 2,
           subject: "DMS",
-          topic: "Graph Theory — Complete Graphs",
-          type: "MCQ",
+          subtopic: "Relations — Counting",
+          topic: "Symmetric Relations Count",
+          type: "NAT",
           marks: 1,
-          difficulty: "Easy",
-          prompt: `How many edges are present in the complete undirected graph K_${n}?`,
-          options,
-          correctAnswer,
-          explanation: `A complete graph K_n has C(n, 2) = n(n - 1)/2 = ${n} × ${n - 1} / 2 = ${edges} edges.`,
+          difficulty: "Medium",
+          prompt: `How many symmetric binary relations exist on a set of ${n} elements?`,
+          correctAnswer: String(symCount),
+          explanation: `There are ${n} diagonal pairs and ${n}(${n}-1)/2 unordered off-diagonal pairs ⇒ 2^(${n}(${n}+1)/2) = 2^${(n * (n + 1)) / 2} = ${symCount}.`,
         };
       } else {
-        const v = pick(rng, [8, 10, 12, 14, 16]);
-        const deg = pick(rng, [3, 4]);
-        const e = (v * deg) / 2;
-        const faces = 2 - v + e;
+        const v = slotMod(2);
+        if (v === 0) {
+          const vCount = pick(rng, [8, 10, 12, 14]);
+          const deg = pick(rng, [3, 4]);
+          const e = (vCount * deg) / 2;
+          const faces = 2 - vCount + e;
+          return {
+            id: uid,
+            familyId: "dms-param-planar-faces",
+            revision: 2,
+            subject: "DMS",
+            subtopic: "Graph Theory — Planarity",
+            topic: "Euler's Planar Formula",
+            type: "NAT",
+            marks: 2,
+            difficulty: "Medium",
+            prompt: `A connected planar simple graph has ${vCount} vertices, each of degree ${deg}. How many faces does its planar embedding have?`,
+            correctAnswer: String(faces),
+            explanation: `E = (${vCount}×${deg})/2 = ${e}. F = 2 - V + E = 2 - ${vCount} + ${e} = ${faces}.`,
+          };
+        }
+        const n = pick(rng, [6, 7, 8]);
+        const nonAdj = ((n - 1) * (n - 2)) / 2; // C(n,2) - (n-1)
         return {
           id: uid,
+          familyId: "dms-param-nonadjacent-ones",
+          revision: 2,
           subject: "DMS",
-          topic: "Planar Graphs — Euler's Formula",
+          subtopic: "Combinatorics — Counting",
+          topic: "Nonadjacent Binary Positions",
           type: "NAT",
           marks: 2,
           difficulty: "Medium",
-          prompt: `A connected planar simple graph has ${v} vertices and every vertex has degree ${deg}. How many faces (regions) are there in its planar embedding?`,
-          correctAnswer: String(faces),
-          explanation: `Total edges E = (${v} × ${deg}) / 2 = ${e}. By Euler's formula V - E + F = 2, F = 2 - ${v} + ${e} = ${faces}.`,
+          prompt: `How many length-${n} binary strings contain exactly two 1s such that no two 1s are adjacent?`,
+          correctAnswer: String(nonAdj),
+          explanation: `C(${n}, 2) - (${n} - 1) = ${(n * (n - 1)) / 2} - ${n - 1} = ${nonAdj}.`,
         };
       }
     }
 
     case "DLD": {
       if (marks === 1) {
-        const mod = randInt(rng, 9, 60);
-        const ff = Math.ceil(Math.log2(mod));
+        const v = slotMod(2);
+        if (v === 0) {
+          const mod = randInt(rng, 9, 60);
+          const ff = Math.ceil(Math.log2(mod));
+          return {
+            id: uid,
+            familyId: "dld-param-mod-counter",
+            revision: 2,
+            subject: "DLD",
+            subtopic: "Sequential Circuits",
+            topic: "Mod-N Counter Flip-Flops",
+            type: "NAT",
+            marks: 1,
+            difficulty: "Easy",
+            prompt: `What is the minimum number of flip-flops required for a synchronous Mod-${mod} counter?`,
+            correctAnswer: String(ff),
+            explanation: `2^${ff - 1} = ${2 ** (ff - 1)} < ${mod} ≤ 2^${ff} = ${2 ** ff} ⇒ ${ff} flip-flops.`,
+          };
+        }
+        const vars = pick(rng, [3, 4]);
+        const minterms = randInt(rng, 2, 2 ** vars - 2);
+        const maxterms = 2 ** vars - minterms;
         return {
           id: uid,
+          familyId: "dld-param-min-max-terms",
+          revision: 2,
           subject: "DLD",
-          topic: "Sequential Circuits — Mod Counters",
+          subtopic: "Boolean Algebra",
+          topic: "Minterm-Maxterm Complement",
           type: "NAT",
           marks: 1,
           difficulty: "Easy",
-          prompt: `What is the minimum number of flip-flops required to implement a synchronous Mod-${mod} counter?`,
-          correctAnswer: String(ff),
-          explanation: `Minimum flip-flops n must satisfy 2^n ≥ ${mod}. Since 2^${ff - 1} = ${2 ** (ff - 1)} < ${mod} and 2^${ff} = ${2 ** ff} ≥ ${mod}, n = ${ff}.`,
+          prompt: `A ${vars}-variable Boolean function has ${minterms} minterms in its canonical SOP form. How many maxterms appear in its canonical POS form?`,
+          correctAnswer: String(maxterms),
+          explanation: `Total rows = 2^${vars} = ${2 ** vars}. Maxterms = ${2 ** vars} - ${minterms} = ${maxterms}.`,
         };
       } else {
-        const a = randInt(rng, 10, 50);
+        const a = randInt(rng, 12, 48);
         const hexVal = (256 - a).toString(16).toUpperCase().padStart(2, "0");
         const { options, correctAnswer } = makeMcqOptions(rng, `-${a}`, [
           `${256 - a}`,
@@ -293,15 +449,18 @@ export function generateParametricQuestion(
         ]);
         return {
           id: uid,
+          familyId: "dld-param-twos-comp-hex",
+          revision: 2,
           subject: "DLD",
-          topic: "Signed 2's Complement",
+          subtopic: "Number Representation",
+          topic: "8-Bit 2's Complement Hex",
           type: "MCQ",
           marks: 2,
           difficulty: "Medium",
-          prompt: `An 8-bit register stores the 2's complement signed integer 0x${hexVal}. What is its decimal value?`,
+          prompt: `An 8-bit register stores the 2's-complement signed integer 0x${hexVal}. What is its decimal value?`,
           options,
           correctAnswer,
-          explanation: `0x${hexVal} = ${256 - a} unsigned. Since MSB is 1, signed 2's complement value = ${256 - a} - 256 = -${a}.`,
+          explanation: `0x${hexVal} = ${256 - a} unsigned ⇒ ${256 - a} - 256 = -${a}.`,
         };
       }
     }
@@ -314,64 +473,111 @@ export function generateParametricQuestion(
         const emat = +((hitRate / 100) * cacheTime + (1 - hitRate / 100) * (cacheTime + memTime)).toFixed(2);
         return {
           id: uid,
+          familyId: "coa-param-emat",
+          revision: 2,
           subject: "COA",
-          topic: "Cache Performance — EMAT",
+          subtopic: "Cache Memory — EMAT",
+          topic: "Effective Memory Access Time",
           type: "NAT",
           marks: 1,
           difficulty: "Easy",
-          prompt: `A processor has a cache hit rate of ${hitRate}%, cache access time of ${cacheTime} ns, and main memory access time of ${memTime} ns (accessed sequentially on a cache miss). What is the effective memory access time (EMAT) in ns?`,
+          prompt: `A cache has hit rate ${hitRate}%, cache access time ${cacheTime} ns, and sequential main-memory access time ${memTime} ns on a miss. What is the EMAT in ns?`,
           correctAnswer: String(emat),
           natTolerance: 0.05,
-          explanation: `EMAT = h × t_c + (1 - h) × (t_c + t_m) = ${hitRate / 100} × ${cacheTime} + ${(1 - hitRate / 100).toFixed(2)} × (${cacheTime} + ${memTime}) = ${emat} ns.`,
+          explanation: `EMAT = ${hitRate / 100}×${cacheTime} + ${(1 - hitRate / 100).toFixed(2)}×(${cacheTime}+${memTime}) = ${emat} ns.`,
         };
       } else {
-        const addrBits = pick(rng, [32, 36]);
-        const cacheKB = pick(rng, [32, 64, 128]);
-        const ways = pick(rng, [2, 4, 8]);
-        const blockB = pick(rng, [32, 64]);
-        const offsetBits = Math.log2(blockB);
-        const totalBlocks = (cacheKB * 1024) / blockB;
-        const sets = totalBlocks / ways;
-        const indexBits = Math.log2(sets);
-        const tagBits = addrBits - indexBits - offsetBits;
+        const v = slotMod(2);
+        if (v === 0) {
+          const addrBits = pick(rng, [32, 36]);
+          const cacheKB = pick(rng, [32, 64, 128]);
+          const ways = pick(rng, [2, 4, 8]);
+          const blockB = pick(rng, [32, 64]);
+          const offsetBits = Math.log2(blockB);
+          const sets = (cacheKB * 1024) / (blockB * ways);
+          const indexBits = Math.log2(sets);
+          const tagBits = addrBits - indexBits - offsetBits;
+          return {
+            id: uid,
+            familyId: "coa-param-cache-tag",
+            revision: 2,
+            subject: "COA",
+            subtopic: "Cache Organization",
+            topic: "Set-Associative Tag Bits",
+            type: "NAT",
+            marks: 2,
+            difficulty: "Medium",
+            prompt: `A ${cacheKB} KB ${ways}-way set-associative cache uses ${blockB}-byte blocks and ${addrBits}-bit physical addresses. How many bits are in the TAG field?`,
+            correctAnswer: String(tagBits),
+            explanation: `Offset=${offsetBits}, Sets=${sets} ⇒ Index=${indexBits}, Tag=${addrBits}-${indexBits}-${offsetBits}=${tagBits}.`,
+          };
+        }
+        const rpm = pick(rng, [6000, 7200, 12000]);
+        const avgRotMs = +((0.5 * 60 * 1000) / rpm).toFixed(2);
         return {
           id: uid,
+          familyId: "coa-param-disk-latency",
+          revision: 2,
           subject: "COA",
-          topic: "Cache Organization",
+          subtopic: "Storage & I/O",
+          topic: "Average Rotational Latency",
           type: "NAT",
           marks: 2,
-          difficulty: "Medium",
-          prompt: `A ${cacheKB} KB ${ways}-way set-associative cache uses ${blockB}-byte blocks and ${addrBits}-bit physical addresses. How many bits are in the TAG field?`,
-          correctAnswer: String(tagBits),
-          explanation: `Offset = log₂(${blockB}) = ${offsetBits} bits. Sets = (${cacheKB}×1024 / ${blockB}) / ${ways} = ${sets} ⇒ Index = ${indexBits} bits. Tag = ${addrBits} - ${indexBits} - ${offsetBits} = ${tagBits} bits.`,
+          difficulty: "Easy",
+          prompt: `A magnetic disk rotates at ${rpm} RPM. What is its average rotational latency in milliseconds?`,
+          correctAnswer: String(avgRotMs),
+          natTolerance: 0.05,
+          explanation: `1 revolution = 60,000 / ${rpm} ms. Average latency = half revolution = ${avgRotMs} ms.`,
         };
       }
     }
 
     case "DSA": {
       if (marks === 1) {
-        const x = randInt(rng, 2, 6);
-        const y = randInt(rng, 3, 7);
-        const arr = [x, x + 3, x + 7, x + 12, x + 18];
-        const idx = randInt(rng, 1, 3);
-        const ans = arr[idx] + y;
+        const v = slotMod(2);
+        if (v === 0) {
+          const x = randInt(rng, 2, 6);
+          const y = randInt(rng, 3, 7);
+          const arr = [x, x + 3, x + 7, x + 12, x + 18];
+          const idx = randInt(rng, 1, 3);
+          const ans = arr[idx] + y;
+          return {
+            id: uid,
+            familyId: "dsa-param-c-ptr-add",
+            revision: 2,
+            subject: "DSA",
+            subtopic: "C — Pointers",
+            coverageTag: "C Programming",
+            topic: "C Pointer Dereference",
+            type: "NAT",
+            marks: 1,
+            difficulty: "Easy",
+            prompt: `What integer does the following C snippet print?`,
+            codeSnippet: `int arr[] = {${arr.join(", ")}};\nint *p = arr + ${idx};\nprintf("%d", *p + ${y});`,
+            correctAnswer: String(ans),
+            explanation: `*p = arr[${idx}] = ${arr[idx]}, so *p + ${y} = ${ans}.`,
+          };
+        }
+        const leaves = randInt(rng, 12, 35);
         return {
           id: uid,
+          familyId: "dsa-param-full-bt",
+          revision: 2,
           subject: "DSA",
-          topic: "C Pointers & Expressions",
+          subtopic: "Trees — Binary Trees",
+          coverageTag: "Data Structures",
+          topic: "Full Binary Tree Total Nodes",
           type: "NAT",
           marks: 1,
           difficulty: "Easy",
-          prompt: `What integer does the following C snippet print?`,
-          codeSnippet: `int arr[] = {${arr.join(", ")}};\nint *p = arr + ${idx};\nprintf("%d", *p + ${y});`,
-          correctAnswer: String(ans),
-          explanation: `p points to arr[${idx}] = ${arr[idx]}. Thus *p + ${y} = ${arr[idx]} + ${y} = ${ans}.`,
+          prompt: `In a full (strict) binary tree where every internal node has 2 children, there are ${leaves} leaf nodes. How many total nodes are in the tree?`,
+          correctAnswer: String(2 * leaves - 1),
+          explanation: `Internal nodes = L - 1 = ${leaves - 1}. Total nodes = 2L - 1 = ${2 * leaves - 1}.`,
         };
       } else {
-        const variant = randInt(rng, 0, 1);
-        if (variant === 0) {
+        const v = slotMod(3);
+        if (v === 0) {
           const a = pick(rng, [2, 4, 8]);
-          const b = 2;
           const k = Math.log2(a);
           const correct = k === 1 ? "Θ(n log n)" : k === 2 ? "Θ(n² log n)" : "Θ(n³ log n)";
           const { options, correctAnswer } = makeMcqOptions(rng, correct, [
@@ -381,47 +587,84 @@ export function generateParametricQuestion(
           ]);
           return {
             id: uid,
+            familyId: "dsa-param-master-thm",
+            revision: 2,
             subject: "DSA",
-            topic: "Master Theorem",
+            subtopic: "Recurrences — Master Theorem",
+            coverageTag: "Algorithms",
+            topic: "Master Theorem Case 2",
             type: "MCQ",
             marks: 2,
             difficulty: "Medium",
-            prompt: `What is the asymptotic solution to the recurrence T(n) = ${a}T(n/${b}) + n^${k} for n > 1?`,
+            prompt: `What is the asymptotic solution to T(n) = ${a}T(n/2) + n^${k} for n > 1?`,
             options,
             correctAnswer,
-            explanation: `n^(log_${b} ${a}) = n^${k}, which matches f(n) = n^${k}. By Case 2 of the Master Theorem, T(n) = ${correct}.`,
+            explanation: `n^(log₂ ${a}) = n^${k} matches f(n), giving ${correct}.`,
           };
         }
-        // Binary tree nodes from leaves
-        const leaves = randInt(rng, 12, 35);
-        const internal = leaves - 1;
+        if (v === 1) {
+          const k = randInt(rng, 2, 5);
+          const n = randInt(rng, 3, 5);
+          // sum_{i=1..n} (i + k) = n*(n+1)/2 + n*k
+          const ans = (n * (n + 1)) / 2 + n * k;
+          return {
+            id: uid,
+            familyId: "dsa-param-c-rec-trace",
+            revision: 2,
+            subject: "DSA",
+            subtopic: "C — Recursive Tracing",
+            coverageTag: "C Programming",
+            topic: "Recursive Return Accumulation",
+            type: "NAT",
+            marks: 2,
+            difficulty: "Medium",
+            prompt: `What integer value does \`rec(${n})\` return for the C function shown below?`,
+            codeSnippet: `int rec(int x) {\n  if (x <= 0) return 0;\n  return x + ${k} + rec(x - 1);\n}`,
+            correctAnswer: String(ans),
+            explanation: `Each frame x = 1..${n} adds (x + ${k}): Σx = ${(n * (n + 1)) / 2} and ${n}×${k} = ${n * k}, totaling ${ans}.`,
+          };
+        }
+        const d1 = pick(rng, [10, 20]);
+        const d2 = pick(rng, [30, 40]);
+        const d3 = pick(rng, [5, 10]);
+        const d4 = pick(rng, [50, 60]);
+        const costLeftFirst = d1 * d2 * d3 + d1 * d3 * d4;
+        const costRightFirst = d2 * d3 * d4 + d1 * d2 * d4;
+        const best = Math.min(costLeftFirst, costRightFirst);
         return {
           id: uid,
+          familyId: "dsa-param-matrix-chain",
+          revision: 2,
           subject: "DSA",
-          topic: "Full Binary Trees",
+          subtopic: "Dynamic Programming — Matrix Chain",
+          coverageTag: "Algorithms",
+          topic: "Matrix Chain Multiplication",
           type: "NAT",
           marks: 2,
           difficulty: "Medium",
-          prompt: `In a strict (full) binary tree where every internal node has exactly 2 children, there are ${leaves} leaf nodes. How many total nodes are in the tree?`,
-          correctAnswer: String(leaves + internal),
-          explanation: `In a full binary tree, internal nodes = L - 1 = ${leaves} - 1 = ${internal}. Total nodes = ${leaves} + ${internal} = ${leaves + internal}.`,
+          prompt: `Three matrices A₁ (${d1}×${d2}), A₂ (${d2}×${d3}), and A₃ (${d3}×${d4}) are multiplied. What is the minimum number of scalar multiplications?`,
+          correctAnswer: String(best),
+          explanation: `((A₁A₂)A₃) = ${costLeftFirst}; (A₁(A₂A₃)) = ${costRightFirst}. Minimum = ${best}.`,
         };
       }
     }
 
     case "TOC": {
       if (marks === 1) {
-        const mod = pick(rng, [3, 4, 5, 6, 7]);
+        const mod = pick(rng, [3, 5, 6, 7]);
         return {
           id: uid,
+          familyId: "toc-param-dfa-modk",
+          revision: 2,
           subject: "TOC",
-          topic: "Minimal DFA",
+          subtopic: "Finite Automata — Minimization",
+          topic: "Binary Divisibility DFA States",
           type: "NAT",
           marks: 1,
           difficulty: "Easy",
-          prompt: `What is the minimum number of states required in a DFA over Σ = {0, 1} accepting binary strings whose decimal value is divisible by ${mod}?`,
+          prompt: `What is the minimum number of states in a DFA over {0, 1} accepting binary strings whose value is divisible by ${mod}?`,
           correctAnswer: String(mod),
-          explanation: `There are ${mod} distinct remainders modulo ${mod}, each corresponding to an equivalence class under Myhill-Nerode. Minimum states = ${mod}.`,
+          explanation: `${mod} distinct remainders mod ${mod} require ${mod} Myhill-Nerode classes.`,
         };
       } else {
         const len = randInt(rng, 3, 6);
@@ -433,15 +676,18 @@ export function generateParametricQuestion(
         ]);
         return {
           id: uid,
+          familyId: "toc-param-dfa-prefix",
+          revision: 2,
           subject: "TOC",
-          topic: "DFA Construction",
+          subtopic: "Finite Automata — Construction",
+          topic: "Prefix-Matching DFA States",
           type: "MCQ",
           marks: 2,
           difficulty: "Medium",
-          prompt: `What is the minimum number of states in a DFA over {a, b} that accepts all strings starting with '${"a".repeat(len - 1)}b'?`,
+          prompt: `What is the minimum number of states in a complete DFA over {a, b} accepting all strings starting with '${"a".repeat(len - 1)}b'?`,
           options,
           correctAnswer,
-          explanation: `Prefix matching of length ${len} requires ${len + 1} states (from start state q₀ through accepting state q_${len}) plus 1 dead/trap state = ${minStates} states.`,
+          explanation: `${len + 1} states to verify prefix of length ${len} plus 1 dead trap state = ${minStates}.`,
         };
       }
     }
@@ -451,33 +697,39 @@ export function generateParametricQuestion(
         const varName = pick(rng, ["sum", "val", "cnt", "res"]);
         return {
           id: uid,
+          familyId: "cd-param-lex-tokens",
+          revision: 2,
           subject: "CD",
-          topic: "Lexical Analysis",
+          subtopic: "Lexical Analysis",
+          topic: "C Lexical Token Count",
           type: "NAT",
           marks: 1,
           difficulty: "Easy",
-          prompt: `How many lexical tokens are produced by a standard C scanner for the statement: int ${varName} = a + b * 10;`,
+          prompt: `How many lexical tokens are produced by a standard C scanner for: int ${varName} = a + b * 10;`,
           correctAnswer: "9",
-          explanation: `Tokens: (1) int, (2) ${varName}, (3) =, (4) a, (5) +, (6) b, (7) *, (8) 10, (9) ;. Total = 9 tokens.`,
+          explanation: `Tokens: int, ${varName}, =, a, +, b, *, 10, ; ⇒ 9 tokens.`,
         };
       } else {
         const k = randInt(rng, 2, 5);
         const { options, correctAnswer } = makeMcqOptions(rng, "LL(1) and SLR(1)", [
           "Ambiguous, cannot be parsed by any LR parser",
           "LALR(1) only, not LL(1)",
-          "Left-recursive, requires elimination before LL(1)",
+          "Left-recursive, requires transformation before LL(1)",
         ]);
         return {
           id: uid,
+          familyId: "cd-param-ll1-slr1",
+          revision: 2,
           subject: "CD",
-          topic: "Grammar Classification",
+          subtopic: "Parsing — LL vs LR",
+          topic: "LL(1) and SLR(1) Compatibility",
           type: "MCQ",
           marks: 2,
           difficulty: "Medium",
-          prompt: `Consider the grammar S → aS | b (where terminal 'a' repeats ${k - 1}+ times before 'b'). Which statement holds true?`,
+          prompt: `Consider S → aS | b (matching ${k - 1}+ 'a's before 'b'). Which statement holds?`,
           options,
           correctAnswer,
-          explanation: `FIRST(aS) = {a} and FIRST(b) = {b} are disjoint with no left recursion or ε-conflicts, so the grammar is both LL(1) and SLR(1).`,
+          explanation: `Disjoint FIRST sets {a} and {b} with right recursion make the grammar both LL(1) and SLR(1).`,
         };
       }
     }
@@ -489,37 +741,38 @@ export function generateParametricQuestion(
         const minRes = procs * (maxNeed - 1) + 1;
         return {
           id: uid,
+          familyId: "os-param-deadlock-min",
+          revision: 2,
           subject: "OS",
-          topic: "Deadlock Prevention",
+          subtopic: "Deadlocks",
+          topic: "Minimum Deadlock-Free Resources",
           type: "NAT",
           marks: 1,
           difficulty: "Easy",
-          prompt: `A system has ${procs} processes, each requiring a maximum of ${maxNeed} units of resource type R. What is the minimum number of units of R needed to guarantee deadlock freedom?`,
+          prompt: `${procs} processes each need at most ${maxNeed} units of identical resource R. What is the minimum number of units of R guaranteeing deadlock freedom?`,
           correctAnswer: String(minRes),
-          explanation: `Deadlock-free threshold = P × (K - 1) + 1 = ${procs} × (${maxNeed} - 1) + 1 = ${minRes}.`,
+          explanation: `P(K - 1) + 1 = ${procs}(${maxNeed - 1}) + 1 = ${minRes}.`,
         };
       } else {
-        // FCFS / SJF burst calculation
         const b1 = randInt(rng, 3, 6);
         const b2 = randInt(rng, 2, 5);
         const b3 = randInt(rng, 4, 8);
         const sorted = [b1, b2, b3].sort((x, y) => x - y);
-        // All arrive at t=0, SJF avg waiting time
-        const w1 = 0;
-        const w2 = sorted[0];
-        const w3 = sorted[0] + sorted[1];
-        const avgWait = +((w1 + w2 + w3) / 3).toFixed(2);
+        const avgWait = +((sorted[0] + (sorted[0] + sorted[1])) / 3).toFixed(2);
         return {
           id: uid,
+          familyId: "os-param-sjf-avg",
+          revision: 2,
           subject: "OS",
-          topic: "CPU Scheduling (SJF)",
+          subtopic: "CPU Scheduling — SJF",
+          topic: "Non-Preemptive SJF Waiting Time",
           type: "NAT",
           marks: 2,
           difficulty: "Medium",
-          prompt: `Three processes P1, P2, P3 all arrive at time t = 0 with CPU burst times ${b1}, ${b2}, and ${b3} ms respectively. Under non-preemptive Shortest Job First (SJF) scheduling, what is the average waiting time (in ms)? (Round to 2 decimal places)`,
+          prompt: `P1, P2, P3 arrive at t = 0 with burst times ${b1}, ${b2}, ${b3} ms. Under non-preemptive SJF, what is the average waiting time in ms?`,
           correctAnswer: String(avgWait),
           natTolerance: 0.05,
-          explanation: `Sorted burst times: ${sorted.join(", ")}. Waiting times: 0, ${w2}, ${w3}. Average = (0 + ${w2} + ${w3}) / 3 = ${avgWait} ms.`,
+          explanation: `Order ${sorted.join(", ")} ⇒ waits 0, ${sorted[0]}, ${sorted[0] + sorted[1]} ⇒ avg = ${avgWait} ms.`,
         };
       }
     }
@@ -535,15 +788,18 @@ export function generateParametricQuestion(
         ]);
         return {
           id: uid,
+          familyId: "dbms-param-superkeys",
+          revision: 2,
           subject: "DBMS",
-          topic: "Keys & Functional Dependencies",
+          subtopic: "Keys & Dependencies",
+          topic: "Superkey Count",
           type: "MCQ",
           marks: 1,
           difficulty: "Easy",
-          prompt: `A relation R has ${n} attributes and a single candidate key consisting of 1 attribute. How many superkeys does R have?`,
+          prompt: `A relation R has ${n} attributes and a single candidate key of 1 attribute. How many superkeys does R have?`,
           options,
           correctAnswer,
-          explanation: `The 1 candidate key attribute must be present; the remaining ${n - 1} attributes can be included or excluded independently, giving 2^${n - 1} = ${superkeys} superkeys.`,
+          explanation: `The 1 key attribute is fixed; remaining ${n - 1} attributes yield 2^${n - 1} = ${superkeys} superkeys.`,
         };
       } else {
         const blockB = pick(rng, [512, 1024, 2048]);
@@ -552,14 +808,17 @@ export function generateParametricQuestion(
         const orderP = Math.floor((blockB + keyB) / (ptrB + keyB));
         return {
           id: uid,
+          familyId: "dbms-param-bplustree",
+          revision: 2,
           subject: "DBMS",
-          topic: "B+ Tree Indexing",
+          subtopic: "Indexing — B+ Trees",
+          topic: "B+ Tree Internal Node Order",
           type: "NAT",
           marks: 2,
           difficulty: "Medium",
-          prompt: `In a B+ tree with disk block size ${blockB} bytes, search key size ${keyB} bytes, and block pointer size ${ptrB} bytes, what is the maximum number of block pointers (order p) in an internal node?`,
+          prompt: `In a B+ tree with block size ${blockB} B, key size ${keyB} B, and block pointer size ${ptrB} B, what is the maximum order p of an internal node?`,
           correctAnswer: String(orderP),
-          explanation: `p × ${ptrB} + (p - 1) × ${keyB} ≤ ${blockB} ⇒ ${ptrB + keyB}p ≤ ${blockB + keyB} ⇒ p = ⌊${blockB + keyB}/${ptrB + keyB}⌋ = ${orderP}.`,
+          explanation: `p·${ptrB} + (p - 1)·${keyB} ≤ ${blockB} ⇒ p = ⌊(${blockB}+${keyB})/(${ptrB}+${keyB})⌋ = ${orderP}.`,
         };
       }
     }
@@ -571,12 +830,15 @@ export function generateParametricQuestion(
         const usable = 2 ** hostBits - 2;
         return {
           id: uid,
+          familyId: "cn-param-cidr-hosts",
+          revision: 2,
           subject: "CN",
-          topic: "IPv4 CIDR Subnetting",
+          subtopic: "IPv4 Addressing",
+          topic: "Usable Hosts in CIDR Block",
           type: "NAT",
           marks: 1,
           difficulty: "Easy",
-          prompt: `How many usable host IP addresses are available in an IPv4 network with CIDR prefix /${prefix}?`,
+          prompt: `How many usable host IPv4 addresses exist in a /${prefix} subnet?`,
           correctAnswer: String(usable),
           explanation: `Host bits = 32 - ${prefix} = ${hostBits}. Usable hosts = 2^${hostBits} - 2 = ${usable}.`,
         };
@@ -584,36 +846,45 @@ export function generateParametricQuestion(
         const bwMbps = pick(rng, [1, 2, 4, 8]);
         const frameBytes = pick(rng, [1000, 1500, 2000]);
         const propMs = pick(rng, [10, 15, 20, 25]);
-        const ttMs = (frameBytes * 8) / (bwMbps * 1000); // ms
+        const ttMs = (frameBytes * 8) / (bwMbps * 1000);
         const rttMs = 2 * propMs;
         const eff = +((ttMs / (ttMs + rttMs)) * 100).toFixed(2);
         return {
           id: uid,
+          familyId: "cn-param-stop-wait",
+          revision: 2,
           subject: "CN",
-          topic: "Stop-and-Wait Efficiency",
+          subtopic: "Data Link — Utilization",
+          topic: "Stop-and-Wait Channel Efficiency",
           type: "NAT",
           marks: 2,
           difficulty: "Medium",
-          prompt: `A ${bwMbps} Mbps link has one-way propagation delay ${propMs} ms and sends ${frameBytes}-byte frames using Stop-and-Wait ARQ (negligible ACK & processing times). What is the channel utilization percentage? (Round to 2 decimal places)`,
+          prompt: `A ${bwMbps} Mb/s link has one-way propagation delay ${propMs} ms and sends ${frameBytes}-byte frames via Stop-and-Wait ARQ (negligible ACK time). What is the link utilization percentage?`,
           correctAnswer: String(eff),
           natTolerance: 0.05,
-          explanation: `T_t = (${frameBytes} × 8) / (${bwMbps}×10⁶) = ${ttMs.toFixed(2)} ms. RTT = 2 × ${propMs} = ${rttMs} ms. Utilization = ${ttMs.toFixed(2)} / (${ttMs.toFixed(2)} + ${rttMs}) × 100 = ${eff}%.`,
+          explanation: `T_t = ${ttMs.toFixed(2)} ms, RTT = ${rttMs} ms ⇒ η = ${eff}%.`,
         };
       }
     }
   }
 }
 
-function gcd(a: number, b: number): number {
-  return b === 0 ? a : gcd(b, a % b);
-}
-
 export function templateToQuestion(
   tpl: QuestionTemplate,
   qNo: number,
-  source: "parametric" | "llm"
+  source: "curated" | "parametric" | "llm" | "nptel"
 ): Question {
-  const originBadge = tpl.originBadge ?? (source === "llm" ? "AI" : "NEW");
+  const originBadge =
+    tpl.originBadge ??
+    (tpl.isWorkedExample
+      ? "WORKED"
+      : source === "nptel"
+        ? "NPTEL"
+        : source === "llm"
+          ? "AI"
+          : source === "curated"
+            ? "PYQ"
+            : "NEW");
 
   const detailedSolution =
     tpl.detailedSolution ??
@@ -622,8 +893,10 @@ export function templateToQuestion(
         ? tpl.correctAnswer.join(", ")
         : String(tpl.correctAnswer)
     }${
+      tpl.misconception ? `\n\nCommon Mistake to Avoid: ${tpl.misconception}` : ""
+    }${
       tpl.type === "MCQ"
-        ? `\n\nExam Tip: Double-check option ${String(tpl.correctAnswer)} against boundary conditions to avoid -${
+        ? `\n\nExam Tip: Verify option ${String(tpl.correctAnswer)} carefully to avoid -${
             tpl.marks === 1 ? "1/3" : "2/3"
           } negative marking.`
         : ""
@@ -632,8 +905,12 @@ export function templateToQuestion(
   return {
     id: tpl.id,
     qNo,
+    familyId: tpl.familyId,
+    revision: tpl.revision ?? 2,
     section: tpl.subject === "GA" ? "General Aptitude" : "Technical & Engineering Mathematics",
     subject: tpl.subject,
+    subtopic: tpl.subtopic,
+    coverageTag: tpl.coverageTag,
     topic: tpl.topic,
     type: tpl.type,
     marks: tpl.marks,
@@ -641,12 +918,18 @@ export function templateToQuestion(
     difficulty: tpl.difficulty,
     prompt: tpl.prompt,
     codeSnippet: tpl.codeSnippet,
+    diagramSvg: tpl.diagramSvg,
     options: tpl.options,
     correctAnswer: tpl.correctAnswer,
     natTolerance: tpl.natTolerance,
     explanation: tpl.explanation,
     detailedSolution,
+    reasoningSteps: tpl.reasoningSteps,
+    misconception: tpl.misconception,
     source,
     originBadge,
+    pyqRef: tpl.pyqRef,
+    gateOverflowUrl: tpl.gateOverflowUrl,
+    isWorkedExample: tpl.isWorkedExample,
   };
 }

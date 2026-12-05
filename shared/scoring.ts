@@ -84,13 +84,26 @@ export function isAnswerCorrect(question: Question, userAnswer: string | string[
     return expectedStr === actualStr;
   }
   const tol = question.natTolerance ?? (Number.isInteger(expNum) ? 0.001 : 0.02);
-  return Math.abs(expNum - actNum) <= tol;
+  return Math.abs(expNum - actNum) <= tol + 1e-9;
 }
 
 export function evaluateQuestion(
   question: Question,
   response?: UserQuestionResponse
 ): QuestionEvaluation {
+  if (question.isWorkedExample) {
+    return {
+      questionId: question.id,
+      qNo: question.qNo,
+      subject: question.subject,
+      type: question.type,
+      maxMarks: 0,
+      userAnswer: response?.answer ?? null,
+      correctAnswer: question.correctAnswer,
+      outcome: "unattempted",
+      marksAwarded: 0,
+    };
+  }
   const userAnswer = response?.answer ?? null;
   if (!isResponseAnswered(userAnswer)) {
     return {
@@ -131,7 +144,7 @@ export function evaluateQuestion(
     userAnswer,
     correctAnswer: question.correctAnswer,
     outcome: "wrong",
-    marksAwarded: -penalty,
+    marksAwarded: penalty > 0 ? -penalty : 0,
   };
 }
 
@@ -163,6 +176,7 @@ export function evaluateAttempt(
       bySubject.set(q.subject, sb);
     }
 
+    if (q.isWorkedExample) continue;
     sb.totalQuestions += 1;
     sb.maxMarks += q.marks;
     sb.obtainedMarks += evalItem.marksAwarded;
@@ -192,7 +206,8 @@ export function evaluateAttempt(
   for (const code of SUBJECT_ORDER) {
     const sb = bySubject.get(code);
     if (!sb) continue;
-    sb.obtainedMarks = round2(sb.obtainedMarks);
+    const rawObtained = sb.obtainedMarks;
+    sb.obtainedMarks = round2(rawObtained);
     sb.accuracy = sb.attempted > 0 ? round2((sb.correct / sb.attempted) * 100) : 0;
     subjectBreakdown.push(sb);
 
@@ -201,19 +216,19 @@ export function evaluateAttempt(
     wrong += sb.wrong;
     unattempted += sb.unattempted;
     totalMarks += sb.maxMarks;
-    obtainedMarks += sb.obtainedMarks;
+    obtainedMarks += rawObtained;
 
     if (code === "GA") {
-      aptitudeMarks += sb.obtainedMarks;
+      aptitudeMarks += rawObtained;
       aptitudeMaxMarks += sb.maxMarks;
     } else {
-      technicalMarks += sb.obtainedMarks;
+      technicalMarks += rawObtained;
       technicalMaxMarks += sb.maxMarks;
     }
   }
 
   return {
-    totalQuestions: questions.length,
+    totalQuestions: attempted + unattempted,
     attempted,
     correct,
     wrong,

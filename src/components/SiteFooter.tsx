@@ -49,7 +49,7 @@ export const SiteFooter: React.FC<Props> = ({ onNavigateTab }) => {
   };
 
   return (
-    <footer className="mt-14 border-t border-slate-800 bg-slate-900 text-slate-300">
+    <footer id="footer-contact" className="mt-14 border-t border-slate-800 bg-slate-900 text-slate-300">
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-12 sm:px-6 lg:grid-cols-12">
         {/* Column 1: Brand & Mission */}
         <div className="space-y-4 lg:col-span-3">
@@ -177,7 +177,9 @@ export const SiteFooter: React.FC<Props> = ({ onNavigateTab }) => {
                 placeholder={
                   category === "brand_collab"
                     ? "Tell us about your brand campaign or sponsorship idea..."
-                    : "Share suggestions, missing topics, or mock feedback..."
+                    : category === "bug"
+                      ? "Describe the bug, wrong answer key, or UI issue..."
+                      : "Share suggestions, missing topics, or mock feedback..."
                 }
                 className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
               />

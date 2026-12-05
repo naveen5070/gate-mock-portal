@@ -22,30 +22,44 @@ export type PaletteStatus =
   | "marked_review"
   | "answered_marked";
 
-export type QuestionOriginBadge = "NEW" | "AI";
+export type QuestionOriginBadge = "PYQ" | "NPTEL" | "NEW" | "AI" | "WORKED";
 
 export interface QuestionTemplate {
   id: string;
+  familyId: string;
+  revision?: number;
   subject: SubjectCode;
+  subtopic?: string;
+  coverageTag?: string; // e.g. "C Programming", "Data Structures", "Algorithms" inside DSA
   topic: string;
-  type: QuestionType;
+  type: "MCQ" | "MSQ" | "NAT";
   marks: 1 | 2;
   difficulty: "Easy" | "Medium" | "Hard";
   prompt: string;
   codeSnippet?: string;
+  diagramSvg?: string;
   options?: { key: "A" | "B" | "C" | "D"; text: string }[];
   correctAnswer: string | string[];
   natTolerance?: number;
   explanation: string;
   detailedSolution?: string;
+  reasoningSteps?: string[];
+  misconception?: string;
   originBadge?: QuestionOriginBadge;
+  pyqRef?: string;
+  gateOverflowUrl?: string;
+  isWorkedExample?: boolean;
 }
 
 export interface Question {
   id: string;
   qNo: number;
+  familyId?: string;
+  revision?: number;
   section: QuestionSection;
   subject: SubjectCode;
+  subtopic?: string;
+  coverageTag?: string;
   topic: string;
   type: QuestionType;
   marks: 1 | 2;
@@ -53,13 +67,19 @@ export interface Question {
   difficulty: "Easy" | "Medium" | "Hard";
   prompt: string;
   codeSnippet?: string;
+  diagramSvg?: string;
   options?: { key: "A" | "B" | "C" | "D"; text: string }[];
   correctAnswer: string | string[];
   natTolerance?: number;
   explanation: string;
   detailedSolution?: string;
-  source?: "parametric" | "llm";
+  reasoningSteps?: string[];
+  misconception?: string;
+  source?: "curated" | "parametric" | "llm" | "nptel";
   originBadge?: QuestionOriginBadge;
+  pyqRef?: string;
+  gateOverflowUrl?: string;
+  isWorkedExample?: boolean;
 }
 
 export interface UserQuestionResponse {

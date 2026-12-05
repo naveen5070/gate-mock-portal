@@ -291,7 +291,7 @@ export async function submitAttempt(payload: {
 }
 
 export async function generateMistakeTestApi(payload: {
-  mode: "exact" | "ai_twin";
+  mode: "exact" | "transfer" | "ai_twin";
   subject: SubjectCode | "ALL";
   kind: "full" | "subject";
   includeRectified?: boolean;

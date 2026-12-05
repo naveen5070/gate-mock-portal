@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { ArrowLeft, ExternalLink, Lock, LogIn, Mail, UserPlus, X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { ArrowLeft, ExternalLink, Eye, EyeOff, Lock, LogIn, Mail, UserPlus, X } from "lucide-react";
 import type { AuthUser, PortalDatabase } from "../../shared/types";
 import {
   forgotPasswordApi,
@@ -30,13 +30,24 @@ export const AuthModal: React.FC<Props> = ({
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(initialNotice);
   const [localResetUrl, setLocalResetUrl] = useState<string | null>(null);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   const switchView = (next: typeof view) => {
     setView(next);
+    setPassword("");
+    setShowPassword(false);
     setError(null);
     setInfoMsg(null);
     setLocalResetUrl(null);
@@ -88,7 +99,12 @@ export const AuthModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Account sign in or registration"
+    >
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -114,7 +130,11 @@ export const AuthModal: React.FC<Props> = ({
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+          <button
+            onClick={onClose}
+            aria-label="Close authentication modal"
+            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -149,6 +169,7 @@ export const AuthModal: React.FC<Props> = ({
               <input
                 type="text"
                 required
+                autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Enter username (e.g., student_01)"
@@ -162,6 +183,7 @@ export const AuthModal: React.FC<Props> = ({
               <label className="mb-1 block text-xs font-bold text-slate-700">Display Name</label>
               <input
                 type="text"
+                autoComplete="name"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="Your name on leaderboard"
@@ -176,6 +198,7 @@ export const AuthModal: React.FC<Props> = ({
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
@@ -187,14 +210,25 @@ export const AuthModal: React.FC<Props> = ({
           {(view === "login" || view === "register") && (
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">Password</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  autoComplete={view === "login" ? "current-password" : "new-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter password"
+                  className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-9 text-xs focus:border-indigo-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+              </div>
               {/* Forgot Password & Forgot Username placed cleanly BELOW Password */}
               {view === "login" && (
                 <div className="mt-2 flex items-center justify-between text-[11px]">

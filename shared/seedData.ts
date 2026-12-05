@@ -1,6 +1,10 @@
 import { createRng } from "./parametricGenerator";
 import { SUBJECT_META, evaluateAttempt } from "./scoring";
-import { buildFullLengthTest, buildSubjectTest } from "./testBuilder";
+import {
+  buildAptitudeDiagnosticTest,
+  buildFullLengthTest,
+  buildSubjectTest,
+} from "./testBuilder";
 import type {
   MockTest,
   PortalDatabase,
@@ -399,7 +403,7 @@ export function createSeedDatabase(): PortalDatabase {
     tests.push(
       buildFullLengthTest({
         id: testId,
-        title: `GATE CS Full Mock #${i} (Ready to Attempt)`,
+        title: `GATE CS Full Mock #${i}`,
         subtitle: "65 Questions · 100 Marks · 180 Mins · Full GATE Syllabus",
         source: "parametric",
         sourceLabel: "Generated Practice",
@@ -437,20 +441,30 @@ export function createSeedDatabase(): PortalDatabase {
     );
 
     // Additional generated topic practice for each subject.
-    tests.push(
-      buildSubjectTest({
-        id: `topic-mock-${subj.toLowerCase()}`,
-        title: `${SUBJECT_META[subj].short} — Topic Practice`,
-        subtitle: `12 Generated Questions · ${SUBJECT_META[subj].name}`,
-        subject: subj,
-        questionCount: 12,
-        source: "parametric",
-        category: "subject",
-        sourceLabel: "Generated Topic Practice",
-        seed: 45000 + (idx + 1) * 317,
-        createdAt: new Date().toISOString(),
-      })
-    );
+    if (subj === "GA") {
+      tests.push(
+        buildAptitudeDiagnosticTest({
+          id: "topic-mock-ga",
+          seed: 45000 + (idx + 1) * 317,
+          createdAt: new Date().toISOString(),
+        })
+      );
+    } else {
+      tests.push(
+        buildSubjectTest({
+          id: `topic-mock-${subj.toLowerCase()}`,
+          title: `${SUBJECT_META[subj].short} — Topic Practice`,
+          subtitle: `12 Questions · ${SUBJECT_META[subj].name}`,
+          subject: subj,
+          questionCount: 12,
+          source: "parametric",
+          category: "subject",
+          sourceLabel: "Topic Practice",
+          seed: 45000 + (idx + 1) * 317,
+          createdAt: new Date().toISOString(),
+        })
+      );
+    }
   });
 
   return { user: null, tests, attempts, mistakes: [], ranksByTestId: {} };

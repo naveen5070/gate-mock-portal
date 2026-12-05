@@ -337,9 +337,9 @@ export const ExamInterface: React.FC<Props> = ({ test, onExit, onSubmit }) => {
       )}
 
       {/* Main Split Exam Layout */}
-      <div className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-12">
+      <div className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         {/* Question Panel */}
-        <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-8 xl:col-span-9">
+        <div className="flex min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-white shadow-sm">
           <div>
             {/* Question Header */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3">
@@ -383,9 +383,38 @@ export const ExamInterface: React.FC<Props> = ({ test, onExit, onSubmit }) => {
 
             {/* Question Body */}
             <div className="p-6">
+              {currentQuestion.isWorkedExample && (
+                <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50/80 p-4 text-xs text-sky-950">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="rounded-full bg-sky-600 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                      Worked Example · Unscored Study Card
+                    </span>
+                    <span className="text-[11px] font-semibold text-sky-700">
+                      Study this solution before solving the matched &amp; unseen questions next
+                    </span>
+                  </div>
+                  <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-800">
+                    {currentQuestion.detailedSolution || currentQuestion.explanation}
+                  </p>
+                  {currentQuestion.misconception && (
+                    <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-950">
+                      <strong>Watch Out: </strong>
+                      {currentQuestion.misconception}
+                    </p>
+                  )}
+                </div>
+              )}
+
               <p className="whitespace-pre-line text-[15px] leading-relaxed text-slate-900">
                 {currentQuestion.prompt}
               </p>
+
+              {currentQuestion.diagramSvg && (
+                <div
+                  className="mt-4 flex justify-center overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-3 [&_svg]:h-auto [&_svg]:max-w-full"
+                  dangerouslySetInnerHTML={{ __html: currentQuestion.diagramSvg }}
+                />
+              )}
 
               {currentQuestion.codeSnippet && (
                 <pre className="mt-4 overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 p-4 text-xs leading-relaxed text-emerald-300">
@@ -460,7 +489,7 @@ export const ExamInterface: React.FC<Props> = ({ test, onExit, onSubmit }) => {
                 )}
 
                 {currentQuestion.type === "NAT" && (
-                  <div className="max-w-sm rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="max-w-md rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-600">
                       Numerical Answer (NAT)
                     </label>
@@ -468,7 +497,7 @@ export const ExamInterface: React.FC<Props> = ({ test, onExit, onSubmit }) => {
                       type="text"
                       value={typeof currentResp.answer === "string" ? currentResp.answer : ""}
                       onChange={(e) => setAnswer(e.target.value)}
-                      placeholder="Enter numeric value (e.g., 42 or 16.67)"
+                      placeholder="Enter value (e.g., 42 or 16.67)"
                       className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-base font-semibold text-slate-900 focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                     />
                     <div className="mt-3 grid grid-cols-4 gap-1.5">
@@ -533,7 +562,7 @@ export const ExamInterface: React.FC<Props> = ({ test, onExit, onSubmit }) => {
         </div>
 
         {/* Right Question Palette Sidebar */}
-        <aside className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-4 xl:col-span-3">
+        <aside className="flex w-full flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:sticky lg:top-16 lg:self-start">
           <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
             Question Palette
           </h3>

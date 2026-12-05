@@ -201,7 +201,7 @@ export function syncMistakesForAttempt(
 
   for (const ev of attempt.summary.questionResults) {
     const q = qMap.get(ev.questionId);
-    if (!q) continue;
+    if (!q || q.isWorkedExample) continue;
     const qKey = questionCanonicalKey(q);
     if (ev.outcome === "wrong") {
       upsertWrong.run(
@@ -251,9 +251,34 @@ function insertAttemptRow(db: DatabaseSync, userId: string, test: MockTest, a: T
   syncMistakesForAttempt(db, userId, test, a);
 }
 
+function syncPublicUnattemptedTests(db: DatabaseSync): void {
+  const seed = createSeedDatabase();
+  const hasAttemptStmt = db.prepare("SELECT COUNT(*) as c FROM attempts WHERE test_id = ?");
+  const ownerCheckStmt = db.prepare("SELECT owner_user_id FROM tests WHERE id = ?");
+  db.exec("BEGIN");
+  try {
+    for (const test of seed.tests) {
+      if (test.ownerUserId) continue;
+      const existing = ownerCheckStmt.get(test.id) as { owner_user_id: string | null } | undefined;
+      if (existing && existing.owner_user_id) continue;
+      const attemptCount = (hasAttemptStmt.get(test.id) as { c: number }).c;
+      if (attemptCount === 0) {
+        insertTestRow(db, test);
+      }
+    }
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 function ensureSeeded(db: DatabaseSync): void {
   const userCount = (db.prepare("SELECT COUNT(*) as c FROM users").get() as { c: number }).c;
-  if (userCount > 0) return;
+  if (userCount > 0) {
+    syncPublicUnattemptedTests(db);
+    return;
+  }
 
   const ownerPassword = process.env.OWNER_DEFAULT_PASSWORD?.trim();
   const adminPassword = process.env.ADMIN_DEFAULT_PASSWORD?.trim();

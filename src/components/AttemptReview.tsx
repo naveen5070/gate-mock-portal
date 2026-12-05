@@ -315,6 +315,12 @@ export const AttemptReview: React.FC<Props> = ({
               </div>
 
               <p className="whitespace-pre-line text-sm text-slate-900">{q.prompt}</p>
+              {q.diagramSvg && (
+                <div
+                  className="mt-3 flex justify-center overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-3 [&_svg]:h-auto [&_svg]:max-w-full"
+                  dangerouslySetInnerHTML={{ __html: q.diagramSvg }}
+                />
+              )}
               {q.codeSnippet && (
                 <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-emerald-300">
                   <code>{q.codeSnippet}</code>
@@ -377,10 +383,21 @@ export const AttemptReview: React.FC<Props> = ({
               <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700">
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                   <strong className="text-slate-900">Detailed Step-by-Step Solution:</strong>
+                  {q.isWorkedExample && (
+                    <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                      Worked Example (Unscored)
+                    </span>
+                  )}
                 </div>
                 <div className="whitespace-pre-line leading-relaxed">
                   {q.detailedSolution || q.explanation}
                 </div>
+                {q.misconception && (
+                  <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-950">
+                    <strong>Common Trap: </strong>
+                    {q.misconception}
+                  </div>
+                )}
               </div>
 
               {/* AI Tutor Deep Explanation */}
