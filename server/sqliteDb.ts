@@ -253,7 +253,9 @@ function insertAttemptRow(db: DatabaseSync, userId: string, test: MockTest, a: T
 
 function syncPublicUnattemptedTests(db: DatabaseSync): void {
   const seed = createSeedDatabase();
-  const hasAttemptStmt = db.prepare("SELECT COUNT(*) as c FROM attempts WHERE test_id = ?");
+  const hasAttemptStmt = db.prepare(
+    "SELECT COUNT(*) as c FROM attempts WHERE test_id = ? AND user_id NOT LIKE 'peer-%'"
+  );
   const ownerCheckStmt = db.prepare("SELECT owner_user_id FROM tests WHERE id = ?");
   db.exec("BEGIN");
   try {

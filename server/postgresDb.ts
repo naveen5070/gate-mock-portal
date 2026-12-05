@@ -359,7 +359,7 @@ async function seedDatabase(client: PoolClient): Promise<void> {
 async function syncPublicUnattemptedTests(client: PoolClient): Promise<void> {
   const seed = createSeedDatabase();
   const attemptedRes = await client.query<{ test_id: string }>(
-    "SELECT DISTINCT test_id FROM attempts"
+    "SELECT DISTINCT test_id FROM attempts WHERE user_id NOT LIKE 'peer-%'"
   );
   const attemptedIds = new Set(attemptedRes.rows.map((r) => String(r.test_id)));
 
@@ -384,7 +384,11 @@ async function syncPublicUnattemptedTests(client: PoolClient): Promise<void> {
         test_json = EXCLUDED.test_json,
         created_at = EXCLUDED.created_at
       WHERE tests.owner_user_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM attempts WHERE attempts.test_id = tests.id)`,
+        AND NOT EXISTS (
+          SELECT 1 FROM attempts
+          WHERE attempts.test_id = tests.id
+            AND attempts.user_id NOT LIKE 'peer-%'
+        )`,
       [
         test.id,
         null,
